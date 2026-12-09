@@ -78,3 +78,4 @@ class HealthResponse(BaseModel):
     app: str
     version: str
     database: Literal["ok"]
+    max_upload_mb: int = Field(default=30, ge=1)

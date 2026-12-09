@@ -120,7 +120,9 @@ export default function App() {
   const [activeDocument, setActiveDocument] = useState<DocumentDetail | null>(null)
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null)
   const [uploadError, setUploadError] = useState('')
+  const [lastUploadedDoc, setLastUploadedDoc] = useState<DocumentDetail | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
   const [returnedFromCitation, setReturnedFromCitation] = useState(false)
@@ -371,27 +373,33 @@ export default function App() {
     }
   }
 
-  async function handleUpload(file: File) {
+  async function handleUpload(file: File): Promise<DocumentDetail | null> {
     setUploading(true)
+    setUploadProgress(0)
     setUploadError('')
+    setLastUploadedDoc(null)
     try {
-      const created = await uploadDocument(file)
+      const created = await uploadDocument(file, {
+        onProgress: (percent) => setUploadProgress(percent),
+      })
       setActiveDocument(created)
       setComposerDocId(created.document_id)
       setCurrentPage(1)
-      setClassroomTab('whiteboard')
       setReturnedFromCitation(false)
       setLessons([])
       setActiveLesson(null)
       setGenerationStatus(null)
       setSelectedTopicId(null)
       setLessonErrorInfo(null)
+      setLastUploadedDoc(created)
       await syncWorkspaceSnapshot()
-      setActiveView('classroom')
+      return created
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Upload failed.')
+      return null
     } finally {
       setUploading(false)
+      setUploadProgress(null)
     }
   }
 
@@ -457,11 +465,15 @@ export default function App() {
             loading={workspaceLoading}
             error={workspaceError}
             uploading={uploading}
+            uploadProgress={uploadProgress}
+            maxUploadMb={health?.max_upload_mb ?? 30}
             uploadError={uploadError}
+            lastUploaded={lastUploadedDoc}
             onRetry={() => void refreshWorkspace()}
             onSelectDocId={setComposerDocId}
             onStartLearning={(params) => void handleStartLearningFromHome(params)}
             onUploadPdf={handleUpload}
+            onDismissUploadSuccess={() => setLastUploadedDoc(null)}
             onOpenLessonInClassroom={(docId, lessonId) =>
               void openInClassroom(docId, { tab: 'whiteboard', lessonId })
             }
@@ -512,10 +524,14 @@ export default function App() {
             loading={workspaceLoading}
             error={workspaceError}
             uploading={uploading}
+            uploadProgress={uploadProgress}
+            maxUploadMb={health?.max_upload_mb ?? 30}
             uploadError={uploadError}
+            lastUploaded={lastUploadedDoc}
             deletingId={deletingId}
             onRetry={() => void refreshWorkspace()}
             onUpload={handleUpload}
+            onDismissUploadSuccess={() => setLastUploadedDoc(null)}
             onOpenSourcePages={(docId) =>
               void openInClassroom(docId, { tab: 'source' })
             }

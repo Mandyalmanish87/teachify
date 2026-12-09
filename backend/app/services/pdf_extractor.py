@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 import re
 from typing import Literal
 
@@ -318,9 +319,23 @@ def _finalize_sections(
     return sections
 
 
-def extract_pdf_content(content: bytes, document_id: str) -> ExtractionResult:
-    """Validate and extract pages, metadata, and sections from raw PDF bytes."""
-    if b"%PDF-" not in content[:1024]:
+def _read_header_bytes(source: bytes | Path, limit: int = 1024) -> bytes:
+    if isinstance(source, (bytes, bytearray)):
+        return bytes(source[:limit])
+    with source.open("rb") as handle:
+        return handle.read(limit)
+
+
+def _open_pdf(source: bytes | Path) -> pymupdf.Document:
+    if isinstance(source, (bytes, bytearray)):
+        return pymupdf.open(stream=bytes(source), filetype="pdf")
+    return pymupdf.open(str(source), filetype="pdf")
+
+
+def extract_pdf_content(content: bytes | Path, document_id: str) -> ExtractionResult:
+    """Validate and extract pages, metadata, and sections from raw PDF bytes or path."""
+    header = _read_header_bytes(content, 1024)
+    if b"%PDF-" not in header:
         raise InvalidDocumentError(
             "File does not appear to be a valid PDF (missing %PDF header).",
             status_code=422,
@@ -329,7 +344,7 @@ def extract_pdf_content(content: bytes, document_id: str) -> ExtractionResult:
 
     pdf: pymupdf.Document | None = None
     try:
-        pdf = pymupdf.open(stream=content, filetype="pdf")
+        pdf = _open_pdf(content)
         if not pdf.is_pdf:
             raise InvalidDocumentError(
                 "Uploaded file is not a valid PDF document.",

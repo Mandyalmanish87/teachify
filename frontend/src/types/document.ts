@@ -47,4 +47,5 @@ export interface HealthStatus {
   app: string
   version: string
   database: 'ok'
+  max_upload_mb?: number
 }

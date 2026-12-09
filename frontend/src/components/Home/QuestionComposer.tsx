@@ -1,20 +1,26 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, BookOpen, FileUp, Sparkles } from 'lucide-react'
 import type { ComposerMode, DocumentWithLessonCount, SubjectShortcut } from '../../types/dashboard'
+import type { DocumentDetail } from '../../types/document'
 import { UploadPanel } from '../UploadPanel'
 
 interface QuestionComposerProps {
   documents: DocumentWithLessonCount[]
   selectedDocId: string
   uploading: boolean
+  uploadProgress?: number | null
+  maxUploadMb?: number
   uploadError: string
+  lastUploaded?: DocumentDetail | null
   onSelectDocId: (documentId: string) => void
   onStartLearning: (params: {
     question: string
     mode: ComposerMode
     documentId: string | null
   }) => void
-  onUploadPdf: (file: File) => Promise<void>
+  onUploadPdf: (file: File) => Promise<DocumentDetail | null>
+  onOpenUploadedDocument: (documentId: string) => void
+  onDismissUploadSuccess: () => void
 }
 
 const SUBJECT_SHORTCUTS: Array<{
@@ -47,10 +53,15 @@ export function QuestionComposer({
   documents,
   selectedDocId,
   uploading,
+  uploadProgress = null,
+  maxUploadMb = 30,
   uploadError,
+  lastUploaded = null,
   onSelectDocId,
   onStartLearning,
   onUploadPdf,
+  onOpenUploadedDocument,
+  onDismissUploadSuccess,
 }: QuestionComposerProps) {
   const [question, setQuestion] = useState('')
   const [mode, setMode] = useState<ComposerMode>('topic')
@@ -194,11 +205,16 @@ export function QuestionComposer({
         <div className="mt-4 text-left">
           <UploadPanel
             busy={uploading}
+            progress={uploadProgress}
+            maxUploadMb={maxUploadMb}
             error={uploadError}
-            onUpload={async (file) => {
-              await onUploadPdf(file)
+            lastUploaded={lastUploaded}
+            onUpload={onUploadPdf}
+            onOpenDocument={(docId) => {
               setShowUploadTray(false)
+              onOpenUploadedDocument(docId)
             }}
+            onDismissSuccess={onDismissUploadSuccess}
           />
         </div>
       )}

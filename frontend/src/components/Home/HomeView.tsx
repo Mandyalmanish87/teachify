@@ -7,6 +7,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import type { ComposerMode, DocumentWithLessonCount } from '../../types/dashboard'
+import type { DocumentDetail } from '../../types/document'
 import type { LessonSummary } from '../../types/lesson'
 import { formatBytes, formatShortDate } from '../../utils/format'
 import { QuestionComposer } from './QuestionComposer'
@@ -18,7 +19,10 @@ interface HomeViewProps {
   loading: boolean
   error: string
   uploading: boolean
+  uploadProgress?: number | null
+  maxUploadMb?: number
   uploadError: string
+  lastUploaded?: DocumentDetail | null
   onRetry: () => void
   onSelectDocId: (documentId: string) => void
   onStartLearning: (params: {
@@ -26,7 +30,8 @@ interface HomeViewProps {
     mode: ComposerMode
     documentId: string | null
   }) => void
-  onUploadPdf: (file: File) => Promise<void>
+  onUploadPdf: (file: File) => Promise<DocumentDetail | null>
+  onDismissUploadSuccess: () => void
   onOpenLessonInClassroom: (documentId: string, lessonId: string) => void
   onOpenDocumentInClassroom: (documentId: string) => void
   onOpenLibrary: () => void
@@ -39,11 +44,15 @@ export function HomeView({
   loading,
   error,
   uploading,
+  uploadProgress = null,
+  maxUploadMb = 30,
   uploadError,
+  lastUploaded = null,
   onRetry,
   onSelectDocId,
   onStartLearning,
   onUploadPdf,
+  onDismissUploadSuccess,
   onOpenLessonInClassroom,
   onOpenDocumentInClassroom,
   onOpenLibrary,
@@ -72,10 +81,15 @@ export function HomeView({
           documents={documents}
           selectedDocId={selectedDocId}
           uploading={uploading}
+          uploadProgress={uploadProgress}
+          maxUploadMb={maxUploadMb}
           uploadError={uploadError}
+          lastUploaded={lastUploaded}
           onSelectDocId={onSelectDocId}
           onStartLearning={onStartLearning}
           onUploadPdf={onUploadPdf}
+          onOpenUploadedDocument={onOpenDocumentInClassroom}
+          onDismissUploadSuccess={onDismissUploadSuccess}
         />
       </section>
 

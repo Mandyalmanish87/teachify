@@ -22,4 +22,5 @@ def health_check(
         app=settings.app_name,
         version=settings.app_version,
         database="ok",
+        max_upload_mb=settings.max_upload_mb,
     )

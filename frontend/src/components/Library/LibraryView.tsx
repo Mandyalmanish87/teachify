@@ -11,6 +11,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import type { DocumentWithLessonCount } from '../../types/dashboard'
+import type { DocumentDetail } from '../../types/document'
 import { formatBytes, formatShortDate } from '../../utils/format'
 import { UploadPanel } from '../UploadPanel'
 
@@ -19,10 +20,14 @@ interface LibraryViewProps {
   loading: boolean
   error: string
   uploading: boolean
+  uploadProgress?: number | null
+  maxUploadMb?: number
   uploadError: string
+  lastUploaded?: DocumentDetail | null
   deletingId: string | null
   onRetry: () => void
-  onUpload: (file: File) => Promise<void>
+  onUpload: (file: File) => Promise<DocumentDetail | null>
+  onDismissUploadSuccess: () => void
   onOpenSourcePages: (documentId: string) => void
   onOpenDocumentClassroom: (documentId: string) => void
   onOpenLesson: (documentId: string, lessonId: string) => void
@@ -34,10 +39,14 @@ export function LibraryView({
   loading,
   error,
   uploading,
+  uploadProgress = null,
+  maxUploadMb = 30,
   uploadError,
+  lastUploaded = null,
   deletingId,
   onRetry,
   onUpload,
+  onDismissUploadSuccess,
   onOpenSourcePages,
   onOpenDocumentClassroom,
   onOpenLesson,
@@ -89,7 +98,16 @@ export function LibraryView({
 
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
         <div className="min-w-0">
-          <UploadPanel busy={uploading} error={uploadError} onUpload={onUpload} />
+          <UploadPanel
+            busy={uploading}
+            progress={uploadProgress}
+            maxUploadMb={maxUploadMb}
+            error={uploadError}
+            lastUploaded={lastUploaded}
+            onUpload={onUpload}
+            onOpenDocument={onOpenSourcePages}
+            onDismissSuccess={onDismissUploadSuccess}
+          />
         </div>
 
         <section className="min-w-0 space-y-4">

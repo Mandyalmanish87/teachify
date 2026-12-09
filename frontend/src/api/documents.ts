@@ -1,5 +1,5 @@
 import type { DocumentDetail, DocumentSummary, HealthStatus } from '../types/document'
-import { API_BASE, parseJsonOrThrow } from './client'
+import { API_BASE, ApiError, parseJsonOrThrow } from './client'
 
 export async function fetchHealth(): Promise<HealthStatus> {
   const response = await fetch(`${API_BASE}/api/health`)
@@ -16,15 +16,71 @@ export async function getDocument(documentId: string): Promise<DocumentDetail> {
   return parseJsonOrThrow<DocumentDetail>(response, 'Failed to load document details.')
 }
 
-export async function uploadDocument(file: File): Promise<DocumentDetail> {
-  const formData = new FormData()
-  formData.append('file', file)
+export interface UploadDocumentOptions {
+  onProgress?: (percent: number) => void
+}
 
-  const response = await fetch(`${API_BASE}/api/documents/upload`, {
-    method: 'POST',
-    body: formData,
+export function uploadDocument(
+  file: File,
+  options?: UploadDocumentOptions,
+): Promise<DocumentDetail> {
+  return new Promise<DocumentDetail>((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `${API_BASE}/api/documents/upload`)
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        const percent = Math.min(100, Math.round((event.loaded / event.total) * 100))
+        options?.onProgress?.(percent)
+      }
+    }
+
+    xhr.onload = () => {
+      let payload: unknown = null
+      try {
+        payload = xhr.responseText ? JSON.parse(xhr.responseText) : null
+      } catch {
+        if (xhr.status < 200 || xhr.status >= 300) {
+          reject(new ApiError(`PDF upload failed (HTTP ${xhr.status})`, xhr.status))
+          return
+        }
+        reject(new ApiError('Server returned an unreadable response.', xhr.status || 500))
+        return
+      }
+
+      if (xhr.status < 200 || xhr.status >= 300) {
+        const obj =
+          typeof payload === 'object' && payload !== null
+            ? (payload as Record<string, unknown>)
+            : {}
+        const detail = obj.detail ? String(obj.detail) : 'PDF upload failed.'
+        const code = obj.code ? String(obj.code) : 'api_error'
+        reject(new ApiError(detail, xhr.status, code))
+        return
+      }
+
+      options?.onProgress?.(100)
+      resolve(payload as DocumentDetail)
+    }
+
+    xhr.onerror = () => {
+      reject(
+        new ApiError(
+          'Network error while uploading PDF. Please check backend connectivity and retry.',
+          0,
+          'network_error',
+        ),
+      )
+    }
+
+    xhr.onabort = () => {
+      reject(new ApiError('PDF upload was cancelled.', 0, 'upload_aborted'))
+    }
+
+    const formData = new FormData()
+    formData.append('file', file)
+    xhr.send(formData)
   })
-  return parseJsonOrThrow<DocumentDetail>(response, 'PDF upload failed.')
 }
 
 export async function deleteDocument(documentId: string): Promise<void> {
