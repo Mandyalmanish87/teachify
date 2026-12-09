@@ -22,6 +22,8 @@ import {
   X,
 } from 'lucide-react'
 import { askDocumentQuestion } from '../../api/ai'
+import { MathRenderer } from '../Math/MathRenderer'
+import { RichMathText } from '../Math/RichMathText'
 import {
   createConversation,
   deleteConversation,
@@ -165,11 +167,13 @@ function ClaimEvidenceRow({
         )}
       </div>
 
-      <p className="mt-1.5 mb-0 leading-relaxed text-[#1f241d]">{claim.claim_text}</p>
+      <p className="mt-1.5 mb-0 leading-relaxed text-[#1f241d]">
+        <RichMathText text={claim.claim_text} />
+      </p>
 
       {claim.supplementary_note && (
         <p className="mt-1 mb-0 text-[10px] leading-relaxed text-[#6b5031]">
-          <em>Note:</em> {claim.supplementary_note}
+          <em>Note:</em> <RichMathText text={claim.supplementary_note} />
         </p>
       )}
 
@@ -340,7 +344,7 @@ function TutorResponseCard({
           .filter((p) => p.trim())
           .map((para, pIdx) => (
             <p key={pIdx} className="m-0">
-              {para}
+              <RichMathText text={para} />
             </p>
           ))}
       </div>
@@ -366,7 +370,9 @@ function TutorResponseCard({
       {structured.steps && structured.steps.length > 0 && (
         <ol className="m-0 list-decimal space-y-1 rounded-lg border border-[#e3ddd0] bg-white px-5 py-2.5 text-[11px] leading-relaxed text-[#262b23]">
           {structured.steps.map((step, sIdx) => (
-            <li key={sIdx}>{step}</li>
+            <li key={sIdx}>
+              <RichMathText text={step} />
+            </li>
           ))}
         </ol>
       )}
@@ -374,17 +380,14 @@ function TutorResponseCard({
       {structured.equations && structured.equations.length > 0 && (
         <div className="space-y-1.5">
           {structured.equations.map((eq, idx) => (
-            <div
+            <MathRenderer
               key={`${eq.label}-${idx}`}
-              className="rounded-lg border border-[#e3ddd0] bg-white px-2.5 py-2"
-            >
-              <span className="block font-medium text-[11px] text-[#1f241d]">
-                {eq.label}
-              </span>
-              <code className="mt-0.5 block overflow-x-auto font-mono text-[11px] text-[#2d3b31]">
-                {eq.latex}
-              </code>
-            </div>
+              latex={eq.latex}
+              displayMode
+              label={eq.label}
+              number={idx + 1}
+              compact
+            />
           ))}
         </div>
       )}
@@ -402,7 +405,9 @@ function TutorResponseCard({
                   {ex.is_from_pdf ? 'PDF Example' : 'Practice Example'}
                 </span>
               </div>
-              <p className="mt-1 mb-0 leading-relaxed text-[#464940]">{ex.summary}</p>
+              <p className="mt-1 mb-0 leading-relaxed text-[#464940]">
+                <RichMathText text={ex.summary} />
+              </p>
             </div>
           ))}
         </div>
@@ -414,7 +419,7 @@ function TutorResponseCard({
             Supplementary Intuition
           </span>
           <p className="mt-0.5 mb-0 leading-relaxed">
-            {structured.supplementary_explanation}
+            <RichMathText text={structured.supplementary_explanation} />
           </p>
         </div>
       )}
@@ -426,7 +431,9 @@ function TutorResponseCard({
           </span>
           <ul className="mt-1 mb-0 list-disc space-y-0.5 pl-4 text-[#2d3129]">
             {structured.key_takeaways.map((kt, kIdx) => (
-              <li key={kIdx}>{kt}</li>
+              <li key={kIdx}>
+                <RichMathText text={kt} />
+              </li>
             ))}
           </ul>
         </div>
@@ -437,7 +444,9 @@ function TutorResponseCard({
           <span className="block font-mono text-[9px] text-[#8d4b26] uppercase">
             Check Understanding
           </span>
-          <p className="mt-0.5 mb-0 font-medium">{structured.check_question}</p>
+          <p className="mt-0.5 mb-0 font-medium">
+            <RichMathText text={structured.check_question} />
+          </p>
         </div>
       )}
 
@@ -514,7 +523,7 @@ function TutorResponseCard({
 
       {isLatest && (
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-          {structured.follow_up_suggestions.length > 0 ? (
+          {(structured.follow_up_suggestions?.length ?? 0) > 0 ? (
             <div className="flex flex-wrap gap-1.5">
               {structured.follow_up_suggestions.slice(0, 3).map((sug) => (
                 <button
@@ -1217,7 +1226,9 @@ export function TutorPanel({
                     />
                   ) : (
                     <div className="rounded-xl border border-[#dcd6c7] bg-[#f8f6f0] p-3 text-xs text-[#1f241d]">
-                      <p className="m-0 leading-relaxed">{msg.content}</p>
+                      <p className="m-0 leading-relaxed">
+                        <RichMathText text={msg.content} />
+                      </p>
                     </div>
                   )}
                 </div>

@@ -24,6 +24,8 @@ import {
   StickyNote,
   Type,
 } from 'lucide-react'
+import { MathRenderer } from '../Math/MathRenderer'
+import { RichMathText } from '../Math/RichMathText'
 import type { DocumentSection } from '../../types/document'
 import type { LessonTopic } from '../../types/lesson'
 import type { CitationInspectionTarget } from '../../types/qa'
@@ -416,7 +418,7 @@ export function TeachingWhiteboard({
                     {frame.title}
                   </h3>
                   <p className="m-0 text-xs leading-relaxed text-[#2d3129] sm:text-sm">
-                    {frame.explanation}
+                    <RichMathText text={frame.explanation} />
                   </p>
 
                   {frame.sceneFrame.checkpoint && (
@@ -426,7 +428,7 @@ export function TeachingWhiteboard({
                         <span>Teaching Checkpoint</span>
                       </div>
                       <p className="m-0 text-xs font-medium text-[#1f241d] sm:text-sm">
-                        {frame.sceneFrame.checkpoint.prompt}
+                        <RichMathText text={frame.sceneFrame.checkpoint.prompt} />
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {frame.sceneFrame.checkpoint.hint && (
@@ -456,12 +458,14 @@ export function TeachingWhiteboard({
                       </div>
                       {revealedHints[frame.sceneFrame.checkpoint.id] && frame.sceneFrame.checkpoint.hint && (
                         <p className="m-0 rounded bg-[#faf3e6] px-2.5 py-1.5 text-[11px] text-[#734b24]">
-                          <strong>Hint:</strong> {frame.sceneFrame.checkpoint.hint}
+                          <strong>Hint:</strong>{' '}
+                          <RichMathText text={frame.sceneFrame.checkpoint.hint} />
                         </p>
                       )}
                       {revealedAnswers[frame.sceneFrame.checkpoint.id] && (
                         <p className="m-0 rounded bg-[#edf5ec] px-2.5 py-1.5 text-[11px] text-[#264228]">
-                          <strong>Answer:</strong> {frame.sceneFrame.checkpoint.expected_answer}
+                          <strong>Answer:</strong>{' '}
+                          <RichMathText text={frame.sceneFrame.checkpoint.expected_answer} />
                         </p>
                       )}
                     </div>
@@ -472,7 +476,7 @@ export function TeachingWhiteboard({
               {frame.kind === 'overview' && (
                 <div className="space-y-4">
                   <p className="m-0 text-sm leading-relaxed text-[#2d3129]">
-                    {frame.topic.summary}
+                    <RichMathText text={frame.topic.summary} />
                   </p>
 
                   {frame.topic.learning_objectives.length > 0 && (
@@ -491,7 +495,7 @@ export function TeachingWhiteboard({
                               <span className="mr-2 rounded bg-[#e5eee6] px-1.5 py-0.5 font-mono text-[9px] text-[#33583c] uppercase">
                                 {obj.bloom_level}
                               </span>
-                              {obj.description}
+                              <RichMathText text={obj.description} />
                             </span>
                             <SourceRefList
                               refs={obj.source_refs}
@@ -542,7 +546,7 @@ export function TeachingWhiteboard({
                       Grounded definition from PDF
                     </span>
                     <p className="mt-1 mb-0 text-sm leading-relaxed text-[#262b23]">
-                      {frame.concept.source_definition}
+                      <RichMathText text={frame.concept.source_definition} />
                     </p>
                   </div>
 
@@ -552,7 +556,7 @@ export function TeachingWhiteboard({
                         Intuition & Teacher Explanation
                       </span>
                       <p className="mt-1 mb-0 text-xs leading-relaxed text-[#4d5247]">
-                        {frame.concept.teacher_explanation}
+                        <RichMathText text={frame.concept.teacher_explanation} />
                       </p>
                     </div>
                   )}
@@ -568,15 +572,16 @@ export function TeachingWhiteboard({
                     </h3>
                   </div>
 
-                  <div className="rounded-xl border border-[#dcd6c7] bg-[#f8f6f0] px-5 py-4 text-center">
-                    <code className="block overflow-x-auto font-mono text-base font-medium text-[#1f241d] sm:text-lg">
-                      {frame.equation.latex}
-                    </code>
-                  </div>
+                  <MathRenderer
+                    latex={frame.equation.latex}
+                    displayMode
+                    number={index + 1}
+                    className="text-center"
+                  />
 
                   <p className="m-0 text-xs leading-relaxed text-[#4d5247]">
                     <strong className="text-[#1f241d]">Physical / Mathematical meaning:</strong>{' '}
-                    {frame.equation.meaning}
+                    <RichMathText text={frame.equation.meaning} />
                   </p>
                 </div>
               )}
@@ -590,7 +595,7 @@ export function TeachingWhiteboard({
                     </h3>
                   </div>
                   <p className="m-0 text-xs leading-relaxed text-[#4d5247]">
-                    {frame.visual.description}
+                    <RichMathText text={frame.visual.description} />
                   </p>
                 </div>
               )}
@@ -616,7 +621,7 @@ export function TeachingWhiteboard({
                   </div>
 
                   <p className="m-0 whitespace-pre-line text-sm leading-relaxed text-[#34382f]">
-                    {frame.example.walkthrough}
+                    <RichMathText text={frame.example.walkthrough} />
                   </p>
                 </div>
               )}
@@ -626,14 +631,16 @@ export function TeachingWhiteboard({
                   <div className="flex items-center gap-2">
                     <HelpCircle className="h-4 w-4 text-[#b85d38]" />
                     <h3 className="m-0 font-serif text-lg font-medium text-[#1f241d]">
-                      {frame.question.prompt}
+                      <RichMathText text={frame.question.prompt} />
                     </h3>
                   </div>
 
                   {frame.question.options.length > 0 && (
                     <ul className="m-0 space-y-1.5 pl-4 text-xs text-[#3f443a]">
                       {frame.question.options.map((opt) => (
-                        <li key={opt}>{opt}</li>
+                        <li key={opt}>
+                          <RichMathText text={opt} />
+                        </li>
                       ))}
                     </ul>
                   )}
@@ -672,16 +679,18 @@ export function TeachingWhiteboard({
 
                   {revealedHints[frame.question.id] && frame.question.hint && (
                     <p className="m-0 rounded-lg bg-[#faf3e6] px-3.5 py-2.5 text-xs text-[#734b24]">
-                      <strong>Hint:</strong> {frame.question.hint}
+                      <strong>Hint:</strong> <RichMathText text={frame.question.hint} />
                     </p>
                   )}
 
                   {revealedAnswers[frame.question.id] && (
                     <div className="rounded-lg bg-[#edf5ec] px-3.5 py-2.5 text-xs text-[#264228]">
                       <p className="m-0 font-semibold">
-                        Answer: {frame.question.expected_answer}
+                        Answer: <RichMathText text={frame.question.expected_answer} />
                       </p>
-                      <p className="mt-1 mb-0 text-[#3e5940]">{frame.question.explanation}</p>
+                      <p className="mt-1 mb-0 text-[#3e5940]">
+                        <RichMathText text={frame.question.explanation} />
+                      </p>
                     </div>
                   )}
                 </div>

@@ -71,3 +71,27 @@
     animation: none !important;
   }
 }
+
+.als-math-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.als-math-display .katex-display {
+  margin: 0.25em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 2px;
+}
+
+.als-math-svg-card .katex-display {
+  margin: 0;
+  text-align: left;
+}
+
+.als-math-svg-card .katex {
+  font-size: 0.96em;
+  color: #1f241d;
+}

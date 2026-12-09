@@ -20,6 +20,8 @@ import type {
   StructuralSourceType,
   UnderstandingJobStatus,
 } from '../../types/knowledge'
+import { MathRenderer } from '../Math/MathRenderer'
+import { RichMathText } from '../Math/RichMathText'
 
 interface KnowledgeExplorerProps {
   document: DocumentDetail
@@ -581,11 +583,11 @@ export function KnowledgeExplorer({
                             />
                           </div>
                           <p className="mt-1.5 mb-0 text-xs leading-relaxed text-[#2d3129]">
-                            {concept.definition}
+                            <RichMathText text={concept.definition} />
                           </p>
                           {concept.explanation && (
                             <p className="mt-1 mb-0 text-xs leading-relaxed text-[#626659]">
-                              {concept.explanation}
+                              <RichMathText text={concept.explanation} />
                             </p>
                           )}
                         </article>
@@ -613,10 +615,10 @@ export function KnowledgeExplorer({
                             </strong>
                             <PageLinks pages={eq.source_pages} onInspectPage={onInspectPage} />
                           </div>
-                          <code className="mt-2 block overflow-x-auto rounded-lg border border-[#ece7dc] bg-[#f8f6f0] px-3 py-2 font-mono text-xs text-[#2d3b31]">
-                            {eq.latex}
-                          </code>
-                          <p className="mt-2 mb-0 text-xs text-[#55594f]">{eq.description}</p>
+                          <MathRenderer latex={eq.latex} displayMode compact className="mt-2" />
+                          <p className="mt-2 mb-0 text-xs text-[#55594f]">
+                            <RichMathText text={eq.description} />
+                          </p>
 
                           {eq.variables.length > 0 && (
                             <div className="mt-3 overflow-x-auto rounded-lg border border-[#ece7dc]">
@@ -632,8 +634,9 @@ export function KnowledgeExplorer({
                                 <tbody>
                                   {eq.variables.map((v, vIdx) => (
                                     <tr key={`${v.symbol}:${vIdx}`} className="border-t border-[#ece7dc]">
-                                      <td className="px-2.5 py-1.5 font-mono font-semibold text-[#b85d38]">
-                                        {v.symbol}
+                                      <td className="px-2.5 py-1.5 font-semibold text-[#b85d38]">
+                                        <MathRenderer latex={v.symbol} displayMode={false} visualOnly />
+                                        <span className="sr-only">{v.symbol}</span>
                                       </td>
                                       <td className="px-2.5 py-1.5 font-medium text-[#1f241d]">
                                         {v.name}
@@ -665,7 +668,9 @@ export function KnowledgeExplorer({
                         </span>
                         <ul className="mt-2 mb-0 space-y-1 pl-4 text-xs text-[#2d3129]">
                           {activeTopic.learning_objectives.map((obj, idx) => (
-                            <li key={idx}>{obj}</li>
+                            <li key={idx}>
+                              <RichMathText text={obj} />
+                            </li>
                           ))}
                         </ul>
                       </div>
@@ -677,7 +682,9 @@ export function KnowledgeExplorer({
                         </span>
                         <ul className="mt-2 mb-0 space-y-1 pl-4 text-xs text-[#2d3129]">
                           {activeTopic.worked_examples.map((ex, idx) => (
-                            <li key={idx}>{ex}</li>
+                            <li key={idx}>
+                              <RichMathText text={ex} />
+                            </li>
                           ))}
                         </ul>
                       </div>

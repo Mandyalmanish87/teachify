@@ -370,8 +370,11 @@ describe('Day 6 Document Understanding & Knowledge Explorer UI', () => {
 
     // Verify equation, variable table (symbol + unit), prerequisite link, and page jump
     expect(screen.getByText(/Thevenin Open-Circuit Voltage/i)).toBeInTheDocument()
-    expect(screen.getByText('V_TH')).toBeInTheDocument()
-    expect(screen.getByText('V')).toBeInTheDocument()
+    const symbolEl = screen.getByText('V_TH')
+    expect(symbolEl).toBeInTheDocument()
+    const varRow = symbolEl.closest('tr')
+    expect(varRow).not.toBeNull()
+    expect(within(varRow as HTMLElement).getByText('V', { selector: 'td' })).toBeInTheDocument()
     expect(screen.getByText(/92% match/i)).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: /Open Source Page 5/i }))

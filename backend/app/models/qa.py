@@ -7,7 +7,9 @@ from pydantic import BaseModel, Field, model_validator
 from app.core.exceptions import AIInvalidResponseError
 from app.models.document import DocumentDetail
 from app.models.lesson import (
+    MAX_LATEX_LENGTH,
     SourceReference,
+    assert_safe_latex,
     assert_safe_strings,
     assert_safe_text,
 )
@@ -69,14 +71,14 @@ class GroundedEquation(BaseModel):
     """Equation cited from retrieved PDF pages."""
 
     label: str = Field(min_length=1)
-    latex: str = Field(min_length=1)
+    latex: str = Field(min_length=1, max_length=MAX_LATEX_LENGTH)
     meaning: str = Field(min_length=1)
     source_refs: list[SourceReference] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validate_safety(self) -> "GroundedEquation":
         assert_safe_text(self.label, "grounded_equation.label")
-        assert_safe_text(self.latex, "grounded_equation.latex")
+        assert_safe_latex(self.latex, "grounded_equation.latex")
         assert_safe_text(self.meaning, "grounded_equation.meaning")
         return self
 

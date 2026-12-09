@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.core.exceptions import AIInvalidResponseError
 from app.models.document import DocumentDetail
-from app.models.lesson import assert_safe_strings, assert_safe_text
+from app.models.lesson import MAX_LATEX_LENGTH, assert_safe_latex, assert_safe_strings, assert_safe_text
 
 CURRENT_UNDERSTANDING_VERSION = "1.0"
 
@@ -60,7 +60,7 @@ class KnowledgeVariable(BaseModel):
 
     @model_validator(mode="after")
     def validate_safety(self) -> "KnowledgeVariable":
-        assert_safe_text(self.symbol, "variable.symbol")
+        assert_safe_latex(self.symbol, "variable.symbol", max_length=64)
         assert_safe_text(self.name, "variable.name")
         assert_safe_text(self.meaning, "variable.meaning")
         if self.unit is not None:
@@ -73,7 +73,7 @@ class KnowledgeEquation(BaseModel):
 
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
-    latex: str = Field(min_length=1)
+    latex: str = Field(min_length=1, max_length=MAX_LATEX_LENGTH)
     description: str = Field(min_length=1)
     variables: list[KnowledgeVariable] = Field(default_factory=list)
     topic_id: str = Field(min_length=1)
@@ -82,7 +82,7 @@ class KnowledgeEquation(BaseModel):
     @model_validator(mode="after")
     def validate_safety(self) -> "KnowledgeEquation":
         assert_safe_text(self.name, "equation.name")
-        assert_safe_text(self.latex, "equation.latex")
+        assert_safe_latex(self.latex, "equation.latex")
         assert_safe_text(self.description, "equation.description")
         return self
 

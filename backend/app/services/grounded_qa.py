@@ -89,7 +89,7 @@ CRITICAL EVIDENCE & GROUNDING RULES:
    - `"insufficient_source"` when retrieved passages lack relevant evidence.
    Keep `grounding_status` aligned (`"grounded"`, `"partially_grounded"`, or `"insufficient_source"`).
 5. Always populate top-level `source_refs` with verified `page_number` and `evidence_id` values backing `main_explanation`, plus nested `source_refs` on key_concepts, equations, and PDF examples (`is_from_pdf=true`). Set `is_from_pdf=false` on worked practice examples you construct.
-6. Return strictly valid JSON matching the schema. Do NOT output HTML, `<script>`, or markdown fences."""
+6. Format mathematical expressions inside prose using LaTeX delimiters (`\\( ... \\)` inline and `\\[ ... \\]` for standalone derivations) and place structured formulas in `equations[].latex`. Return strictly valid JSON matching the schema without HTML, `<script>`, or markdown fences."""
 
 
 # Lightweight outer schemas (unconstrained nested field bounds for Gemini grammar compatibility)

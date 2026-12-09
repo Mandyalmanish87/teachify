@@ -1,4 +1,5 @@
 import { useRef, useState, type PointerEvent } from 'react'
+import { MathRenderer } from '../Math/MathRenderer'
 import { CANVAS_HEIGHT, CANVAS_WIDTH, type ReconstructedSceneState } from './whiteboardSceneReducer'
 import type {
   AnnotationObject,
@@ -382,33 +383,31 @@ function renderObjectSvg(
             strokeWidth={isHighlighted ? 2.2 : 1.4}
           />
           <rect x={eq.x} y={eq.y + 6} width={4} height={h - 12} rx={2} fill={accent} />
-          {eq.label && (
-            <text
-              x={eq.x + 14}
-              y={eq.y + 17}
-              fontSize={10}
-              fontWeight={600}
-              fontFamily="DM Mono, monospace"
-              fill="#696d61"
-            >
-              {eq.label.toUpperCase()}
-            </text>
-          )}
-          <text
-            x={eq.x + 14}
-            y={eq.y + (eq.label ? 38 : h / 2 + 2)}
-            fontSize={12.5}
-            fontWeight={600}
-            fontFamily="DM Mono, monospace"
-            fill="#1f241d"
+          <foreignObject
+            x={eq.x + 11}
+            y={eq.y + 4}
+            width={Math.max(40, w - 18)}
+            height={Math.max(28, h - 8)}
           >
-            {eq.latex.length > 42 ? `${eq.latex.slice(0, 39)}...` : eq.latex}
-          </text>
-          {eq.description && (
-            <text x={eq.x + 14} y={eq.y + h - 9} fontSize={9.5} fill="#5c6155">
-              {eq.description.length > 46 ? `${eq.description.slice(0, 43)}...` : eq.description}
-            </text>
-          )}
+            <div
+              {...({ xmlns: 'http://www.w3.org/1999/xhtml' } as Record<string, string>)}
+              className="als-math-svg-card flex h-full w-full flex-col justify-center overflow-hidden text-left"
+            >
+              {eq.label && (
+                <div className="truncate font-mono text-[9.5px] font-semibold tracking-[0.04em] text-[#696d61] uppercase leading-tight">
+                  {eq.label}
+                </div>
+              )}
+              <div className="max-w-full overflow-x-auto overflow-y-hidden py-0.5 text-[12px] font-medium leading-tight text-[#1f241d]">
+                <MathRenderer latex={eq.latex} compact />
+              </div>
+              {eq.description && h >= 58 && (
+                <div className="truncate text-[9px] leading-tight text-[#5c6155]">
+                  {eq.description}
+                </div>
+              )}
+            </div>
+          </foreignObject>
         </g>
       )
     }

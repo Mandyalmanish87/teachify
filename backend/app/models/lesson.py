@@ -13,10 +13,51 @@ _UNSAFE_MARKUP_RE = re.compile(
     re.IGNORECASE,
 )
 
+MAX_LATEX_LENGTH = 2000
+
+_UNSAFE_LATEX_COMMAND_RE = re.compile(
+    r"\\(?:url|href|includegraphics|htmlClass|htmlId|htmlStyle|htmlData|write18|input|include|catcode)\b"
+    r"|<\s*/?\s*(?:svg|img|div|span|a|html|body|script|iframe|object|embed|style)\b",
+    re.IGNORECASE,
+)
+
 
 def assert_safe_text(value: str, field_name: str) -> str:
     if _UNSAFE_MARKUP_RE.search(value):
         raise ValueError(f"Field '{field_name}' contains disallowed HTML or script content.")
+    return value
+
+
+def assert_safe_latex(value: str, field_name: str, *, max_length: int = MAX_LATEX_LENGTH) -> str:
+    """Validate LaTeX length, safety, and extreme nesting bounds while preserving original expression."""
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"Field '{field_name}' must be a non-empty mathematical expression.")
+    assert_safe_text(value, field_name)
+    if _UNSAFE_LATEX_COMMAND_RE.search(value):
+        raise ValueError(f"Field '{field_name}' contains disallowed LaTeX/HTML extension command.")
+    if len(value) > max_length:
+        raise ValueError(
+            f"Field '{field_name}' exceeds maximum LaTeX length ({max_length} characters)."
+        )
+    depth = 0
+    max_depth = 0
+    i = 0
+    while i < len(value):
+        ch = value[i]
+        if ch == "\\":
+            i += 2
+            continue
+        if ch == "{":
+            depth += 1
+            if depth > max_depth:
+                max_depth = depth
+                if max_depth > 20:
+                    raise ValueError(
+                        f"Field '{field_name}' exceeds maximum brace nesting depth (20)."
+                    )
+        elif ch == "}" and depth > 0:
+            depth -= 1
+        i += 1
     return value
 
 
@@ -100,14 +141,14 @@ class Equation(BaseModel):
     """Mathematical or symbolic relation extracted from the document."""
 
     label: str = Field(min_length=1)
-    latex: str = Field(min_length=1)
+    latex: str = Field(min_length=1, max_length=MAX_LATEX_LENGTH)
     meaning: str = Field(min_length=1)
     source_refs: list[SourceReference] = Field(min_length=1)
 
     @model_validator(mode="after")
     def validate_safety(self) -> "Equation":
         _assert_safe_text(self.label, "equation.label")
-        _assert_safe_text(self.latex, "equation.latex")
+        assert_safe_latex(self.latex, "equation.latex")
         _assert_safe_text(self.meaning, "equation.meaning")
         return self
 

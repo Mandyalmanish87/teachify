@@ -31,6 +31,8 @@ import type {
   KnowledgeEquation,
   KnowledgeTopic,
 } from '../../types/knowledge'
+import { MathRenderer } from '../Math/MathRenderer'
+import { RichMathText } from '../Math/RichMathText'
 
 interface CurriculumPanelProps {
   document: DocumentDetail
@@ -434,7 +436,7 @@ export function CurriculumPanel({
                         {lesson.title}
                       </h3>
                       <p className="m-0 text-xs leading-relaxed text-[#55594f]">
-                        {lesson.short_description}
+                        <RichMathText text={lesson.short_description} />
                       </p>
                     </div>
 
@@ -467,7 +469,7 @@ export function CurriculumPanel({
                   {isExpanded && (
                     <div className="mt-4 space-y-3 border-t border-[#ece7dc] pt-3.5 text-xs">
                       <p className="m-0 leading-relaxed text-[#2d3129]">
-                        {lesson.detailed_description}
+                        <RichMathText text={lesson.detailed_description} />
                       </p>
 
                       {/* Source Pages */}
@@ -520,7 +522,9 @@ export function CurriculumPanel({
                           )}
                           <ul className="mt-1 mb-0 space-y-1 pl-4 text-[#383d33]">
                             {lesson.learning_objectives.map((obj, idx) => (
-                              <li key={idx}>{obj}</li>
+                              <li key={idx}>
+                                <RichMathText text={obj} />
+                              </li>
                             ))}
                           </ul>
                         </div>
@@ -537,7 +541,8 @@ export function CurriculumPanel({
                               <ul className="mt-1.5 mb-0 space-y-1.5 pl-4 text-[#2d3129]">
                                 {lessonConcepts.slice(0, 6).map((c) => (
                                   <li key={c.id}>
-                                    <strong>{c.name}:</strong> {c.definition}
+                                    <strong>{c.name}:</strong>{' '}
+                                    <RichMathText text={c.definition} />
                                   </li>
                                 ))}
                               </ul>
@@ -551,13 +556,15 @@ export function CurriculumPanel({
                                 <span>Equations ({lessonEquations.length})</span>
                               </span>
                               <div className="mt-1.5 space-y-1.5">
-                                {lessonEquations.map((eq) => (
-                                  <div key={eq.id}>
-                                    <span className="font-medium text-[#1f241d]">{eq.name}</span>
-                                    <code className="mt-0.5 block overflow-x-auto rounded bg-[#f1ede3] px-2 py-1 font-mono text-[11px] text-[#2d3b31]">
-                                      {eq.latex}
-                                    </code>
-                                  </div>
+                                {lessonEquations.map((eq, idx) => (
+                                  <MathRenderer
+                                    key={eq.id}
+                                    latex={eq.latex}
+                                    displayMode={false}
+                                    label={eq.name}
+                                    number={idx + 1}
+                                    compact
+                                  />
                                 ))}
                               </div>
                             </div>
@@ -574,9 +581,12 @@ export function CurriculumPanel({
                           </span>
                           {lesson.checkpoints.map((cp) => (
                             <div key={cp.id} className="mt-1.5">
-                              <p className="m-0 font-medium text-[#1f241d]">{cp.question}</p>
+                              <p className="m-0 font-medium text-[#1f241d]">
+                                <RichMathText text={cp.question} />
+                              </p>
                               <p className="mt-0.5 mb-0 text-[11px] text-[#55594f]">
-                                Target outcome: {cp.expected_learning_outcome}
+                                Target outcome:{' '}
+                                <RichMathText text={cp.expected_learning_outcome} />
                               </p>
                             </div>
                           ))}

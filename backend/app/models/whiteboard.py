@@ -5,7 +5,7 @@ from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models.lesson import SourceReference, assert_safe_text
+from app.models.lesson import SourceReference, assert_safe_latex, assert_safe_text
 
 CURRENT_WHITEBOARD_SCENE_VERSION = "1.0"
 
@@ -128,7 +128,7 @@ class EquationObject(_BaseWhiteboardObject):
         assert_coord_x(self.x, "equation.x")
         assert_coord_y(self.y, "equation.y")
         assert_safe_whiteboard_text(self.label, "equation.label")
-        assert_safe_whiteboard_text(self.latex, "equation.latex")
+        assert_safe_latex(self.latex, "equation.latex", max_length=MAX_TEXT_LENGTH)
         assert_safe_whiteboard_text(self.description, "equation.description")
         assert_safe_color(self.color, "equation.color")
         return self
@@ -575,7 +575,7 @@ class WhiteboardObjectPatch(BaseModel):
         if self.text is not None:
             assert_safe_whiteboard_text(self.text, "patch.text")
         if self.latex is not None:
-            assert_safe_whiteboard_text(self.latex, "patch.latex")
+            assert_safe_latex(self.latex, "patch.latex", max_length=MAX_TEXT_LENGTH)
         if self.label is not None:
             assert_safe_whiteboard_text(self.label, "patch.label")
         assert_safe_color(self.stroke, "patch.stroke")

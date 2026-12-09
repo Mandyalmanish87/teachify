@@ -12,6 +12,8 @@ import {
 } from 'lucide-react'
 import type { DocumentSection } from '../../types/document'
 import type { LessonTopic } from '../../types/lesson'
+import { MathRenderer } from '../Math/MathRenderer'
+import { RichMathText } from '../Math/RichMathText'
 import { SourceRefList } from './SourceRefList'
 
 interface TopicAccordionItemProps {
@@ -186,7 +188,7 @@ export function TopicAccordionItem({
                     <span className="mr-2 rounded bg-[#e8efe6] px-1.5 py-0.5 font-mono text-[9px] uppercase text-[#416640]">
                       {obj.bloom_level}
                     </span>
-                    {obj.description}
+                    <RichMathText text={obj.description} />
                   </div>
                   <SourceRefList
                     refs={obj.source_refs}
@@ -222,14 +224,14 @@ export function TopicAccordionItem({
                     </div>
                     <p className="mt-1.5 mb-0 text-xs leading-relaxed text-[#3e4138]">
                       <span className="font-mono text-[10px] text-[#52634f]">[From PDF] </span>
-                      {concept.source_definition}
+                      <RichMathText text={concept.source_definition} />
                     </p>
                     {concept.teacher_explanation && (
                       <p className="mt-1 mb-0 text-xs leading-relaxed text-[#6b5a48]">
                         <span className="font-mono text-[10px] text-[#a35e40]">
                           [AI Teacher]{' '}
                         </span>
-                        {concept.teacher_explanation}
+                        <RichMathText text={concept.teacher_explanation} />
                       </p>
                     )}
                   </div>
@@ -258,10 +260,10 @@ export function TopicAccordionItem({
                         onInspectPage={onInspectPage}
                       />
                     </div>
-                    <code className="mt-1.5 block overflow-x-auto rounded bg-[#f2efe6] px-2.5 py-1.5 font-mono text-xs text-[#2d342d]">
-                      {eq.latex}
-                    </code>
-                    <p className="mt-1.5 mb-0 text-xs text-[#5d5f56]">{eq.meaning}</p>
+                    <MathRenderer latex={eq.latex} displayMode compact className="mt-1.5" />
+                    <p className="mt-1.5 mb-0 text-xs text-[#5d5f56]">
+                      <RichMathText text={eq.meaning} />
+                    </p>
                   </div>
                 ))}
               </div>
@@ -299,7 +301,7 @@ export function TopicAccordionItem({
                       />
                     </div>
                     <p className="mt-1.5 mb-0 text-xs leading-relaxed text-[#4b4d44]">
-                      {ex.walkthrough}
+                      <RichMathText text={ex.walkthrough} />
                     </p>
                   </div>
                 ))}
@@ -357,7 +359,7 @@ export function TopicAccordionItem({
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <p className="m-0 flex-1 text-xs font-medium text-[#262923]">
-                        {question.prompt}
+                        <RichMathText text={question.prompt} />
                       </p>
                       <SourceRefList
                         refs={question.source_refs}
@@ -411,8 +413,12 @@ export function TopicAccordionItem({
 
                     {showAnswer && (
                       <div className="mt-2 rounded bg-[#eef4ed] px-2.5 py-2 text-[11px] text-[#2f4b2f]">
-                        <p className="m-0 font-semibold">Answer: {question.expected_answer}</p>
-                        <p className="mt-1 mb-0 text-[#455c45]">{question.explanation}</p>
+                        <p className="m-0 font-semibold">
+                          Answer: <RichMathText text={question.expected_answer} />
+                        </p>
+                        <p className="mt-1 mb-0 text-[#455c45]">
+                          <RichMathText text={question.explanation} />
+                        </p>
                       </div>
                     )}
                   </div>
