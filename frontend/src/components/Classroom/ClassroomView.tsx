@@ -1,0 +1,418 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  ArrowLeft,
+  BookOpenText,
+  Layers,
+  Loader2,
+  Presentation,
+  SlidersHorizontal,
+} from 'lucide-react'
+import type { DocumentDetail } from '../../types/document'
+import type {
+  LessonErrorInfo,
+  LessonGenerationStatus,
+  LessonPlan,
+  LessonPreferences,
+  LessonSummary,
+} from '../../types/lesson'
+import { DocumentOverview } from '../DocumentOverview'
+import { LessonGeneratorCard } from '../LessonPlanner/LessonGeneratorCard'
+import { LessonPlanPanel } from '../LessonPlanner/LessonPlanPanel'
+import { PageTextExplorer } from '../PageTextExplorer'
+import { SectionOutline } from '../SectionOutline'
+import { TeachingWhiteboard } from './TeachingWhiteboard'
+import { TutorPanel } from './TutorPanel'
+import { buildBoardFrames } from './whiteboardSteps'
+
+export type ClassroomSubTab = 'whiteboard' | 'curriculum' | 'source'
+
+interface ClassroomViewProps {
+  document: DocumentDetail | null
+  loadingDetail: boolean
+  lessons: LessonSummary[]
+  activeLesson: LessonPlan | null
+  selectedTopicId: string | null
+  subTab: ClassroomSubTab
+  currentPage: number
+  returnedFromCitation: boolean
+  generatingLesson: boolean
+  generationStatus: LessonGenerationStatus | null
+  lessonErrorInfo: LessonErrorInfo | null
+  onBackToExplore: () => void
+  onOpenLibrary: () => void
+  onChangeSubTab: (tab: ClassroomSubTab) => void
+  onSelectTopic: (topicId: string) => void
+  onSelectSavedLesson: (lessonId: string) => void
+  onGenerate: (params: {
+    selectedSectionId: string | null
+    preferences: LessonPreferences
+    forceRegenerate: boolean
+  }) => Promise<void>
+  onInspectPage: (pageNumber: number) => void
+  onSelectPage: (pageNumber: number) => void
+  onReturnFromCitation: () => void
+}
+
+export function ClassroomView({
+  document,
+  loadingDetail,
+  lessons,
+  activeLesson,
+  selectedTopicId,
+  subTab,
+  currentPage,
+  returnedFromCitation,
+  generatingLesson,
+  generationStatus,
+  lessonErrorInfo,
+  onBackToExplore,
+  onOpenLibrary,
+  onChangeSubTab,
+  onSelectTopic,
+  onSelectSavedLesson,
+  onGenerate,
+  onInspectPage,
+  onSelectPage,
+  onReturnFromCitation,
+}: ClassroomViewProps) {
+  const [stepIndex, setStepIndex] = useState(0)
+  const [showAllSteps, setShowAllSteps] = useState(false)
+  const [isPlaying, setIsPlaying] = useState(false)
+  const [interactionMode, setInteractionMode] = useState<'text' | 'voice'>('text')
+
+  const activeTopicIndex = useMemo(() => {
+    if (!activeLesson || activeLesson.topics.length === 0) return 0
+    const idx = activeLesson.topics.findIndex((t) => t.id === selectedTopicId)
+    return idx >= 0 ? idx : 0
+  }, [activeLesson, selectedTopicId])
+
+  const activeTopic = activeLesson?.topics[activeTopicIndex] ?? null
+  const frames = useMemo(
+    () => (activeTopic ? buildBoardFrames(activeTopic) : []),
+    [activeTopic],
+  )
+
+  useEffect(() => {
+    setStepIndex(0)
+    setIsPlaying(false)
+  }, [activeTopic?.id, activeLesson?.lesson_id])
+
+  useEffect(() => {
+    if (!isPlaying || frames.length <= 1) return
+    const timer = window.setInterval(() => {
+      setStepIndex((prev) => {
+        if (prev >= frames.length - 1) {
+          setIsPlaying(false)
+          return prev
+        }
+        return prev + 1
+      })
+    }, 3500)
+    return () => window.clearInterval(timer)
+  }, [isPlaying, frames.length])
+
+  function handleTogglePlay() {
+    if (stepIndex >= frames.length - 1 && !isPlaying) {
+      setStepIndex(0)
+      setIsPlaying(true)
+      return
+    }
+    setShowAllSteps(false)
+    setIsPlaying((prev) => !prev)
+  }
+
+  if (loadingDetail) {
+    return (
+      <div className="mx-auto flex min-h-[420px] max-w-[1160px] items-center justify-center rounded-2xl border border-[#e3ddd0] bg-[#fcfbf7] p-8 text-sm text-[#696d61]">
+        <Loader2 className="mr-2.5 h-4 w-4 animate-spin text-[#b85d38]" />
+        Entering classroom & loading document…
+      </div>
+    )
+  }
+
+  if (!document) {
+    return (
+      <div className="mx-auto max-w-[760px] rounded-2xl border border-dashed border-[#d8d2c3] bg-[#fcfbf7] p-10 text-center">
+        <Presentation className="mx-auto h-8 w-8 text-[#b85d38]" />
+        <h2 className="mt-3 mb-2 font-serif text-2xl font-medium text-[#1f241d]">
+          No material open in the classroom yet
+        </h2>
+        <p className="m-0 text-sm text-[#5c6155]">
+          Start from Explore to ask a question or pick a PDF from your Study Materials library.
+        </p>
+        <div className="mt-5 flex flex-wrap justify-center gap-3">
+          <button
+            type="button"
+            onClick={onBackToExplore}
+            className="cursor-pointer rounded-xl bg-[#2d3b31] px-4 py-2 text-xs font-medium text-[#fcfbf7] hover:bg-[#212b24]"
+          >
+            Go to Explore
+          </button>
+          <button
+            type="button"
+            onClick={onOpenLibrary}
+            className="cursor-pointer rounded-xl border border-[#ded8ca] bg-[#f6f3eb] px-4 py-2 text-xs font-medium text-[#2d3129] hover:bg-[#efece3]"
+          >
+            Browse Study Materials
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const docTitle = document.metadata.title || document.filename
+
+  return (
+    <div className="mx-auto max-w-[1380px] space-y-6">
+      {/* Slim Classroom Header Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#e3ddd0] bg-[#fcfbf7] px-4 py-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-3">
+          <button
+            type="button"
+            onClick={onBackToExplore}
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-[#ded8ca] bg-[#f6f3eb] px-3 py-1.5 text-xs font-medium text-[#2d3129] hover:border-[#b85d38]/60 hover:bg-[#efece3]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Explore</span>
+          </button>
+
+          <div className="min-w-0">
+            <h1 className="m-0 truncate font-serif text-lg font-medium text-[#1f241d] sm:text-xl">
+              {docTitle}
+            </h1>
+            <p className="m-0 font-mono text-[11px] text-[#787c70]">
+              {document.page_count} pages · {document.section_count} sections
+              {activeLesson ? ` · ${activeLesson.topics.length} board topics` : ''}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {lessons.length > 0 && (
+            <select
+              aria-label="Switch active classroom lesson"
+              value={activeLesson?.lesson_id ?? ''}
+              onChange={(e) => {
+                if (e.target.value) onSelectSavedLesson(e.target.value)
+              }}
+              className="max-w-[230px] rounded-full border border-[#ded8ca] bg-[#f6f3eb] px-3 py-1.5 text-xs text-[#262923]"
+            >
+              {lessons.map((item) => (
+                <option key={item.lesson_id} value={item.lesson_id}>
+                  {item.subject} ({item.topic_count})
+                </option>
+              ))}
+            </select>
+          )}
+
+          <div
+            role="tablist"
+            aria-label="Classroom views"
+            className="inline-flex flex-wrap items-center gap-1 rounded-full border border-[#e3ddd0] bg-[#f4f1e8] p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'whiteboard'}
+              onClick={() => onChangeSubTab('whiteboard')}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                subTab === 'whiteboard'
+                  ? 'bg-[#2d3b31] text-[#fcfbf7]'
+                  : 'text-[#4d5247] hover:bg-[#e8e3d6]'
+              }`}
+            >
+              <Presentation className="h-3.5 w-3.5" />
+              <span>Whiteboard</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'curriculum'}
+              onClick={() => onChangeSubTab('curriculum')}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                subTab === 'curriculum'
+                  ? 'bg-[#2d3b31] text-[#fcfbf7]'
+                  : 'text-[#4d5247] hover:bg-[#e8e3d6]'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>Lesson Path ({lessons.length})</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'source'}
+              onClick={() => onChangeSubTab('source')}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                subTab === 'source'
+                  ? 'bg-[#2d3b31] text-[#fcfbf7]'
+                  : 'text-[#4d5247] hover:bg-[#e8e3d6]'
+              }`}
+            >
+              <BookOpenText className="h-3.5 w-3.5" />
+              <span>Source PDF ({document.page_count})</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Live Generation Progress or Error Alert in Classroom */}
+      {subTab === 'whiteboard' && (!activeLesson || generatingLesson || lessonErrorInfo) && (
+        <LessonGeneratorCard
+          document={document}
+          lessons={lessons}
+          activeLessonId={activeLesson?.lesson_id ?? null}
+          generating={generatingLesson}
+          generationStatus={generationStatus}
+          errorInfo={lessonErrorInfo}
+          onGenerate={onGenerate}
+          onSelectSavedLesson={onSelectSavedLesson}
+        />
+      )}
+
+      {/* Main Experience 1: Interactive Whiteboard + AI Tutor */}
+      {subTab === 'whiteboard' && activeLesson && activeTopic && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.7fr)_minmax(330px,1fr)]">
+            <TeachingWhiteboard
+              lessonSubject={activeLesson.subject}
+              topic={activeTopic}
+              topicIndex={activeTopicIndex}
+              totalTopics={activeLesson.topics.length}
+              sections={document.sections}
+              frames={frames}
+              activeStepIndex={stepIndex}
+              showAllSteps={showAllSteps}
+              isPlaying={isPlaying}
+              interactionMode={interactionMode}
+              onSelectStep={(idx) => {
+                setIsPlaying(false)
+                setStepIndex(idx)
+              }}
+              onToggleShowAll={() => setShowAllSteps((prev) => !prev)}
+              onTogglePlay={handleTogglePlay}
+              onSwitchMode={setInteractionMode}
+              onPrevTopic={() => {
+                if (activeTopicIndex > 0) {
+                  onSelectTopic(activeLesson.topics[activeTopicIndex - 1].id)
+                }
+              }}
+              onNextTopic={() => {
+                if (activeTopicIndex < activeLesson.topics.length - 1) {
+                  onSelectTopic(activeLesson.topics[activeTopicIndex + 1].id)
+                }
+              }}
+              onInspectPage={onInspectPage}
+            />
+
+            <TutorPanel
+              document={document}
+              lesson={activeLesson}
+              activeTopic={activeTopic}
+              sections={document.sections}
+              frames={frames}
+              activeStepIndex={stepIndex}
+              generating={generatingLesson}
+              onSelectTopic={onSelectTopic}
+              onSelectStep={(idx) => {
+                setIsPlaying(false)
+                setStepIndex(idx)
+              }}
+              onInspectPage={onInspectPage}
+              onFocusRegenerate={async (question) => {
+                await onGenerate({
+                  selectedSectionId: activeLesson.generation_metadata.selected_section_id,
+                  preferences: {
+                    learning_goal: question,
+                    target_level: 'auto',
+                    pacing: 'balanced',
+                    focus_notes: `Student follow-up question: ${question}`,
+                  },
+                  forceRegenerate: true,
+                })
+              }}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#e5dfd2] bg-[#fcfbf7]/80 px-4 py-2.5 text-xs text-[#5c6155]">
+            <span className="flex items-center gap-2 font-mono text-[11px]">
+              <Layers className="h-3.5 w-3.5 text-[#436b4f]" />
+              {activeLesson.generation_metadata.provider} ·{' '}
+              {activeLesson.generation_metadata.model}
+              {activeLesson.generation_metadata.fallback_used && ' · Fallback model'}
+              {activeLesson.generation_metadata.reused_cached && ' · Loaded from SQLite'}
+            </span>
+            <button
+              type="button"
+              onClick={() => onChangeSubTab('curriculum')}
+              className="cursor-pointer rounded-lg border border-[#ded8ca] bg-white px-3 py-1 font-medium text-[#2d3b31] hover:border-[#b85d38]"
+            >
+              Customize / Regenerate Path
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Experience 2: Full Structured Lesson Planner & Curriculum Breakdown */}
+      {subTab === 'curriculum' && (
+        <div className="space-y-5">
+          <LessonGeneratorCard
+            document={document}
+            lessons={lessons}
+            activeLessonId={activeLesson?.lesson_id ?? null}
+            generating={generatingLesson}
+            generationStatus={generationStatus}
+            errorInfo={lessonErrorInfo}
+            onGenerate={onGenerate}
+            onSelectSavedLesson={onSelectSavedLesson}
+          />
+          {activeLesson && (
+            <LessonPlanPanel
+              lesson={activeLesson}
+              sections={document.sections}
+              selectedTopicId={selectedTopicId}
+              onSelectTopic={onSelectTopic}
+              onInspectPage={onInspectPage}
+            />
+          )}
+        </div>
+      )}
+
+      {/* Experience 3: Source Document Reader & Citations */}
+      {subTab === 'source' && (
+        <div className="space-y-5">
+          {returnedFromCitation && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dfc8b6] bg-[#f8efe7] px-4 py-2.5 text-xs text-[#6e3f23]">
+              <span>Inspecting source citation on Page {currentPage}.</span>
+              <button
+                type="button"
+                onClick={onReturnFromCitation}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#b85d38] px-3 py-1.5 font-medium text-white hover:bg-[#9c4c2b]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Back to Whiteboard
+              </button>
+            </div>
+          )}
+
+          <DocumentOverview document={document} />
+
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
+            <SectionOutline
+              sections={document.sections}
+              currentPage={currentPage}
+              onJumpToPage={onSelectPage}
+            />
+            <PageTextExplorer
+              pages={document.pages}
+              currentPage={currentPage}
+              onSelectPage={onSelectPage}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

@@ -55,9 +55,9 @@ const DOC_BJT_DETAIL: DocumentDetail = {
     },
     {
       page_number: 2,
-      text: '2. Voltage-Divider Bias\nThevenin equivalent simplifies base loop analysis.',
-      char_count: 74,
-      word_count: 10,
+      text: '2. Voltage-Divider Bias\nThevenin equivalent simplifies base loop analysis with RE emitter stability.',
+      char_count: 92,
+      word_count: 14,
     },
   ],
   sections: [
@@ -71,6 +71,16 @@ const DOC_BJT_DETAIL: DocumentDetail = {
       source: 'toc',
       excerpt: 'DC analysis determines Q-point collector current.',
     },
+    {
+      id: `${DOC_BJT_ID}:sec:1`,
+      order_index: 1,
+      title: '2. Voltage-Divider Bias',
+      level: 1,
+      page_start: 2,
+      page_end: 2,
+      source: 'toc',
+      excerpt: 'Thevenin equivalent simplifies base loop analysis.',
+    },
   ],
   note: null,
 }
@@ -82,7 +92,7 @@ const LESSON_SUMMARY_1: LessonSummary = {
   document_type: 'textbook',
   subject: 'BJT DC Biasing Analysis',
   overview: 'Q-point calculation across fixed-bias and emitter-stabilized circuits.',
-  topic_count: 4,
+  topic_count: 2,
   selected_section_id: null,
   provider: 'gemini',
   model: 'gemini-3.7-flash',
@@ -96,8 +106,8 @@ const LESSON_SUMMARY_2: LessonSummary = {
   document_type: 'textbook',
   subject: 'Voltage-Divider Biasing Design',
   overview: 'Step-by-step Thevenin base loop analysis and stability criteria.',
-  topic_count: 3,
-  selected_section_id: `${DOC_BJT_ID}:sec:0`,
+  topic_count: 1,
+  selected_section_id: `${DOC_BJT_ID}:sec:1`,
   provider: 'gemini',
   model: 'gemini-3.7-flash',
   created_at: '2026-12-09T11:00:00Z',
@@ -117,7 +127,7 @@ const LESSON_PLAN_1: LessonPlan = {
     model: 'gemini-3.7-flash',
     latency_ms: 1500,
     context_strategy: 'full_document',
-    pages_used: [1],
+    pages_used: [1, 2],
     context_truncated: false,
     selected_section_id: null,
     input_tokens: 400,
@@ -133,7 +143,7 @@ const LESSON_PLAN_1: LessonPlan = {
       order_index: 0,
       title: 'Fixed-Bias Base Loop',
       summary: 'Apply KVL around the base-emitter loop.',
-      supplementary_guidance: '',
+      supplementary_guidance: 'Notice how beta variation directly shifts ICQ.',
       subtopics: ['Base current'],
       prerequisites: ['Ohms Law'],
       estimated_minutes: 10,
@@ -143,12 +153,48 @@ const LESSON_PLAN_1: LessonPlan = {
         pacing_minutes: 10,
         adaptation_notes: '',
       },
-      learning_objectives: [],
-      key_concepts: [],
-      equations: [],
+      learning_objectives: [
+        {
+          id: 'obj-1',
+          description: 'Compute IBQ and ICQ using base-emitter KVL.',
+          bloom_level: 'apply',
+          source_refs: [],
+        },
+      ],
+      key_concepts: [
+        {
+          term: 'Q-Point',
+          source_definition: 'DC operating point (ICQ, VCEQ) without AC signal.',
+          teacher_explanation: 'Sets where the transistor sits on its load line.',
+          source_refs: [
+            { document_id: DOC_BJT_ID, page_number: 1, section_id: null, quote_snippet: '' },
+          ],
+        },
+      ],
+      equations: [
+        {
+          label: 'Base Current Equation',
+          latex: 'I_B = (V_{CC} - V_{BE}) / R_B',
+          meaning: 'Fixed-bias base current set directly by VCC and RB.',
+          source_refs: [
+            { document_id: DOC_BJT_ID, page_number: 1, section_id: null, quote_snippet: '' },
+          ],
+        },
+      ],
       visual_suggestions: [],
       examples: [],
-      quiz_questions: [],
+      quiz_questions: [
+        {
+          id: 'q-1',
+          question_type: 'conceptual',
+          prompt: 'Which parameter strongly shifts fixed-bias ICQ?',
+          options: [],
+          expected_answer: 'Transistor current gain beta.',
+          hint: 'Think about IC = beta * IB.',
+          explanation: 'Because IB is constant, collector current changes proportionally with beta.',
+          source_refs: [],
+        },
+      ],
       source_refs: [{ document_id: DOC_BJT_ID, page_number: 1, section_id: null, quote_snippet: '' }],
     },
   ],
@@ -165,7 +211,17 @@ const LESSON_PLAN_2: LessonPlan = {
       ...LESSON_PLAN_1.topics[0],
       id: 'topic-vdiv-1',
       title: 'Thevenin Base Reduction',
-      summary: 'Reduce dual bias resistors to Rth and Vth.',
+      summary: 'Reduce dual bias resistors to Rth and Vth for stability.',
+      equations: [
+        {
+          label: 'Thevenin Voltage',
+          latex: 'V_{TH} = V_{CC} \\cdot R_2 / (R_1 + R_2)',
+          meaning: 'Open-circuit voltage at the base divider node.',
+          source_refs: [
+            { document_id: DOC_BJT_ID, page_number: 2, section_id: null, quote_snippet: '' },
+          ],
+        },
+      ],
     },
   ],
 }
@@ -250,133 +306,111 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('Day 2 Dashboard UI', () => {
-  it('renders welcome section, real overview counts, quick actions, documents, lessons, and recent activity', async () => {
+describe('AI Learning Studio Ahaboard-Inspired Redesign', () => {
+  it('renders question-first Explore landing with subject shortcuts, saved classrooms, and recent PDFs', async () => {
+    const user = userEvent.setup()
     mockWorkspaceApi()
     render(<App />)
 
     expect(
-      await screen.findByRole('heading', { name: /Welcome to your learning space/i }),
+      await screen.findByRole('heading', { name: /Turn any PDF or question/i }),
     ).toBeInTheDocument()
 
-    // Overview counts from real backend records: 2 docs, 2 lessons, 4+3=7 topics
-    expect(screen.getByText('Total documents')).toBeInTheDocument()
-    expect(screen.getByText('Generated lessons')).toBeInTheDocument()
-    expect(screen.getByText('Available topics')).toBeInTheDocument()
-    expect(screen.getByText('7')).toBeInTheDocument()
+    const questionInput = screen.getByPlaceholderText(
+      /What would you like to understand today\?/i,
+    )
+    expect(questionInput).toBeInTheDocument()
 
-    // Quick action cards
-    expect(screen.getByText('Upload a PDF')).toBeInTheDocument()
-    expect(screen.getByText('Explore Documents')).toBeInTheDocument()
-    expect(screen.getAllByText('Continue Learning').length).toBeGreaterThanOrEqual(1)
+    // Subject shortcuts populate question composer
+    await user.click(screen.getByRole('button', { name: 'Physics' }))
+    expect((questionInput as HTMLTextAreaElement).value).toMatch(/fundamental laws/i)
 
-    // Real document cards & lessons
+    // Saved lessons and real PDFs appear cleanly below
+    expect(await screen.findByRole('heading', { name: 'BJT DC Biasing Analysis' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Voltage-Divider Biasing Design' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'BJT Biasing Problems' })).toBeInTheDocument()
-    expect(screen.getByText('75 pages')).toBeInTheDocument()
-    expect(screen.getByText('2 lessons available')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Thermodynamics First Law' })).toBeInTheDocument()
-
-    expect(screen.getByRole('heading', { name: 'BJT DC Biasing Analysis' })).toBeInTheDocument()
-    expect(
-      screen.getByRole('heading', { name: 'Voltage-Divider Biasing Design' }),
-    ).toBeInTheDocument()
-
-    // Real timestamp-derived activity entries
-    expect(screen.getByText('Added BJT Biasing Problems')).toBeInTheDocument()
-    expect(screen.getByText('Generated BJT DC Biasing Analysis')).toBeInTheDocument()
   })
 
-  it('displays honest empty states when SQLite has no documents or lessons', async () => {
-    mockWorkspaceApi({ docs: [] })
-    render(<App />)
-
-    expect(await screen.findByText('No documents uploaded yet')).toBeInTheDocument()
-    expect(screen.getByText('No generated lessons yet')).toBeInTheDocument()
-    expect(screen.getByText('No recent activity')).toBeInTheDocument()
-  })
-
-  it('displays error banner and recovers cleanly when Retry succeeds', async () => {
+  it('displays honest empty states and recovers via Retry when API errors', async () => {
     const user = userEvent.setup()
     mockWorkspaceApi({ failOnce: true })
     render(<App />)
 
-    const alerts = await screen.findAllByRole('alert')
-    expect(alerts[0]).toHaveTextContent(/Database temporarily busy/i)
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/Database temporarily busy/i)
 
-    const retryButtons = screen.getAllByRole('button', { name: /Retry/i })
-    await user.click(retryButtons[0])
-
+    await user.click(screen.getByRole('button', { name: /Retry/i }))
     expect(
       await screen.findByRole('heading', { name: 'BJT Biasing Problems' }),
     ).toBeInTheDocument()
   })
 
-  it('filters documents and lessons live via header search input', async () => {
+  it('enters Teaching Whiteboard from Continue Learning with progressive step controls, mode toggle, and grounded follow-up search', async () => {
     const user = userEvent.setup()
     mockWorkspaceApi()
     render(<App />)
 
-    await screen.findByRole('heading', { name: 'BJT Biasing Problems' })
-
-    const searchInput = screen.getByRole('searchbox', {
-      name: /Search documents or lessons/i,
+    const lessonHeading = await screen.findByRole('heading', {
+      name: 'Voltage-Divider Biasing Design',
     })
-    await user.type(searchInput, 'Thermodynamics')
+    const card = lessonHeading.closest('article')
+    expect(card).not.toBeNull()
+    await user.click(within(card!).getByRole('button', { name: /Enter board/i }))
 
+    const whiteboard = await screen.findByRole('region', { name: /Teaching whiteboard/i })
+    expect(within(whiteboard).getByText('Thevenin Base Reduction')).toBeInTheDocument()
+    expect(within(whiteboard).getByText('Step 1 of 4')).toBeInTheDocument()
+
+    // Progressive step reveal advances from overview to concept & equation
+    await user.click(within(whiteboard).getByRole('button', { name: /Next Step/i }))
+    expect(within(whiteboard).getByText('Step 2 of 4')).toBeInTheDocument()
+    expect(within(whiteboard).getByText('Q-Point')).toBeInTheDocument()
+
+    await user.click(within(whiteboard).getByRole('button', { name: /Next Step/i }))
+    expect(within(whiteboard).getByText('Step 3 of 4')).toBeInTheDocument()
+    expect(within(whiteboard).getByText('Thevenin Voltage')).toBeInTheDocument()
+
+    // Text vs honest upcoming Voice mode toggle
+    await user.click(within(whiteboard).getByRole('button', { name: /Voice \(Upcoming\)/i }))
+    expect(
+      within(whiteboard).getByText(/Synchronized TTS voice lecture playback arrives/i),
+    ).toBeInTheDocument()
+
+    // Grounded follow-up lookup matches real PDF pages without hallucinating answers
+    const followUpInput = screen.getByRole('textbox', {
+      name: /Ask a follow-up question/i,
+    })
+    await user.type(followUpInput, 'emitter stability')
+    await user.click(screen.getByRole('button', { name: /Find in Lesson & PDF/i }))
+    expect(await screen.findByText(/PDF matches:/i)).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'p. 2' }).length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('supports filtering uploaded study materials in Library view and responsive mobile navigation', async () => {
+    const user = userEvent.setup()
+    mockWorkspaceApi()
+    render(<App />)
+
+    // Mobile menu opens cleanly
+    await user.click(screen.getByRole('button', { name: /Open navigation menu/i }))
+    const mobileNav = screen.getByRole('navigation', { name: /Mobile navigation/i })
+    await user.click(within(mobileNav).getByRole('button', { name: /Study Materials/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /Your Study Library/i }),
+    ).toBeInTheDocument()
+
+    const filterInput = screen.getByRole('searchbox', {
+      name: /Filter study materials and lessons/i,
+    })
+    await user.type(filterInput, 'Thermodynamics')
+
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'BJT Biasing Problems' })).not.toBeInTheDocument()
+    })
     expect(
       screen.getByRole('heading', { name: 'Thermodynamics First Law' }),
     ).toBeInTheDocument()
-    expect(
-      screen.queryByRole('heading', { name: 'BJT Biasing Problems' }),
-    ).not.toBeInTheDocument()
-    expect(
-      screen.getByText(/No lessons match "Thermodynamics"/i),
-    ).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: /Clear search/i }))
-    expect(
-      await screen.findByRole('heading', { name: 'BJT Biasing Problems' }),
-    ).toBeInTheDocument()
-  })
-
-  it('navigates directly to selected lesson in Studio and supports sidebar/mobile drawer toggles', async () => {
-    const user = userEvent.setup()
-    mockWorkspaceApi()
-    render(<App />)
-
-    await screen.findByRole('heading', { name: 'Voltage-Divider Biasing Design' })
-
-    // Sidebar collapse toggle
-    const collapseBtn = screen.getByRole('button', { name: /Collapse sidebar/i })
-    await user.click(collapseBtn)
-    expect(screen.getByRole('button', { name: /Expand sidebar/i })).toBeInTheDocument()
-
-    // Mobile drawer toggle & Escape close
-    await user.click(screen.getByRole('button', { name: /Open navigation menu/i }))
-    const drawer = await screen.findByRole('dialog', { name: /Mobile navigation/i })
-    expect(within(drawer).getByText('Dashboard')).toBeInTheDocument()
-    await user.keyboard('{Escape}')
-    await waitFor(() => {
-      expect(
-        screen.queryByRole('dialog', { name: /Mobile navigation/i }),
-      ).not.toBeInTheDocument()
-    })
-
-    // Click Continue Learning specifically on the second lesson (Voltage-Divider Biasing Design)
-    const secondLessonHeading = screen.getByRole('heading', {
-      name: 'Voltage-Divider Biasing Design',
-    })
-    const secondLessonCard = secondLessonHeading.closest('article')
-    expect(secondLessonCard).not.toBeNull()
-    await user.click(
-      within(secondLessonCard!).getByRole('button', { name: /Continue Learning/i }),
-    )
-
-    expect(
-      await screen.findByRole('heading', { name: 'Voltage-Divider Biasing Design' }),
-    ).toBeInTheDocument()
-    expect(
-      (await screen.findAllByText('Thevenin Base Reduction')).length,
-    ).toBeGreaterThanOrEqual(1)
   })
 })

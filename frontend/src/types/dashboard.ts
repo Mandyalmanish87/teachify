@@ -1,24 +1,26 @@
 import type { DocumentSummary } from './document'
 import type { LessonSummary } from './lesson'
 
-export type NavSection = 'dashboard' | 'documents' | 'studio' | 'lessons' | 'settings'
+export type AppView = 'explore' | 'classroom' | 'library'
+
+export type ComposerMode = 'topic' | 'document'
+
+export type SubjectShortcut =
+  | 'Mathematics'
+  | 'Physics'
+  | 'Chemistry'
+  | 'Biology'
+  | 'Computer Science'
 
 export interface DocumentWithLessonCount extends DocumentSummary {
   lessons: LessonSummary[]
 }
 
-export interface ActivityEvent {
+export interface WhiteboardStep {
   id: string
-  kind: 'document_added' | 'lesson_generated' | 'lesson_opened'
+  kind: 'overview' | 'concept' | 'equation' | 'example' | 'visual' | 'checkpoint'
+  label: string
   title: string
-  subtitle: string
-  timestamp: string
-  documentId: string
-  lessonId?: string
-}
-
-export interface LearningOverviewStats {
-  totalDocuments: number
-  generatedLessons: number
-  availableTopics: number
+  topicId: string
+  topicTitle: string
 }

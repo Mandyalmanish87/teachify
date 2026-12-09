@@ -340,7 +340,7 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
     render(<App />)
 
     await screen.findByText('Calculus Foundations')
-    await user.click(screen.getByRole('button', { name: /Generate lesson/i }))
+    await user.click(screen.getByRole('button', { name: /Prepare Whiteboard Lesson/i }))
 
     expect(
       await screen.findByRole('heading', { name: 'Calculus Foundations' }),
@@ -365,6 +365,13 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
       message: 'Learning path verified and saved to SQLite.',
     }
     resolveGenerate!(jsonResponse(SAMPLE_LESSON, 201))
+
+    expect(
+      (await screen.findAllByText('Differential & Integral Calculus')).length,
+    ).toBeGreaterThanOrEqual(1)
+
+    // Switch to Lesson Path curriculum view to test full outline expansion & upcoming notes
+    await user.click(screen.getByRole('tab', { name: /Lesson Path/i }))
 
     expect(
       await screen.findByRole('heading', { name: 'Differential & Integral Calculus' }),
@@ -454,7 +461,7 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
 
     render(<App />)
     await screen.findByText('Calculus Foundations')
-    await user.click(screen.getByRole('button', { name: /Generate lesson/i }))
+    await user.click(screen.getByRole('button', { name: /Prepare Whiteboard Lesson/i }))
     await screen.findByRole('heading', { name: 'Calculus Foundations' })
 
     await user.click(screen.getByRole('button', { name: /Generate Learning Path/i }))

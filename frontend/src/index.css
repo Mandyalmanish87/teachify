@@ -2,22 +2,35 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-serif: "Playfair Display", ui-serif, Georgia, serif;
   --font-mono: "DM Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
 @layer base {
   html {
-    color-scheme: dark;
+    color-scheme: light;
+    scroll-behavior: smooth;
   }
 
   body {
     margin: 0;
     min-width: 320px;
-    color: #e6edf7;
-    background-color: #0b0f17;
+    color: #1f241d;
+    background-color: #f6f4ee;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
+}
+
+.paper-grid-bg {
+  background-color: #f6f4ee;
+  background-image: radial-gradient(#a79e8938 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+
+.whiteboard-surface {
+  background-color: #fcfbf8;
+  background-image: radial-gradient(#8e87752e 1px, transparent 1px);
+  background-size: 16px 16px;
 }

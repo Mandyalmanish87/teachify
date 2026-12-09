@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, BookOpenText, Loader2, Sparkles } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from './api/client'
 import { fetchWorkspaceSnapshot } from './api/dashboard'
 import { deleteDocument, fetchHealth, getDocument, uploadDocument } from './api/documents'
@@ -9,23 +8,14 @@ import {
   getLessonGenerationStatus,
   listDocumentLessons,
 } from './api/lessons'
-import { DashboardView } from './components/Dashboard/DashboardView'
-import { DocumentLibrary } from './components/DocumentLibrary'
-import { DocumentOverview } from './components/DocumentOverview'
-import { HeaderBar } from './components/Layout/HeaderBar'
-import { Sidebar } from './components/Layout/Sidebar'
-import { LessonGeneratorCard } from './components/LessonPlanner/LessonGeneratorCard'
-import { LessonPlanPanel } from './components/LessonPlanner/LessonPlanPanel'
-import { PageTextExplorer } from './components/PageTextExplorer'
-import { SectionOutline } from './components/SectionOutline'
-import { UploadPanel } from './components/UploadPanel'
-import { DocumentsView } from './components/Views/DocumentsView'
-import { RecentLessonsView } from './components/Views/RecentLessonsView'
-import { SettingsView } from './components/Views/SettingsView'
+import { ClassroomView, type ClassroomSubTab } from './components/Classroom/ClassroomView'
+import { HomeView } from './components/Home/HomeView'
+import { ClassroomNav } from './components/Layout/ClassroomNav'
+import { LibraryView } from './components/Library/LibraryView'
 import type {
-  ActivityEvent,
+  AppView,
+  ComposerMode,
   DocumentWithLessonCount,
-  NavSection,
 } from './types/dashboard'
 import type { DocumentDetail, HealthStatus } from './types/document'
 import type {
@@ -35,8 +25,6 @@ import type {
   LessonPreferences,
   LessonSummary,
 } from './types/lesson'
-
-type WorkspaceTab = 'learning-path' | 'source'
 
 function describeLessonError(err: unknown): LessonErrorInfo {
   const fallbackMessage =
@@ -118,18 +106,15 @@ function describeLessonError(err: unknown): LessonErrorInfo {
 }
 
 export default function App() {
-  // Day 2 navigation & dashboard workspace state
-  const [activeNav, setActiveNav] = useState<NavSection>('dashboard')
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [searchQuery, setSearchQuery] = useState('')
+  const [activeView, setActiveView] = useState<AppView>('explore')
+  const [classroomTab, setClassroomTab] = useState<ClassroomSubTab>('whiteboard')
+  const [composerDocId, setComposerDocId] = useState<string>('')
+
   const [workspaceDocuments, setWorkspaceDocuments] = useState<DocumentWithLessonCount[]>([])
   const [allLessons, setAllLessons] = useState<LessonSummary[]>([])
   const [workspaceLoading, setWorkspaceLoading] = useState(true)
   const [workspaceError, setWorkspaceError] = useState('')
-  const [sessionActivity, setSessionActivity] = useState<ActivityEvent[]>([])
 
-  // System health & document detail state
   const [health, setHealth] = useState<HealthStatus | null>(null)
   const [healthError, setHealthError] = useState('')
   const [activeDocument, setActiveDocument] = useState<DocumentDetail | null>(null)
@@ -138,10 +123,8 @@ export default function App() {
   const [uploadError, setUploadError] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('learning-path')
   const [returnedFromCitation, setReturnedFromCitation] = useState(false)
 
-  // Phase 2 lesson planner state
   const [lessons, setLessons] = useState<LessonSummary[]>([])
   const [activeLesson, setActiveLesson] = useState<LessonPlan | null>(null)
   const [generatingLesson, setGeneratingLesson] = useState(false)
@@ -199,6 +182,15 @@ export default function App() {
       setWorkspaceDocuments(snapshot.documents)
       setAllLessons(snapshot.allLessons)
       setWorkspaceError('')
+      if (snapshot.documents.length > 0) {
+        setComposerDocId((prev) =>
+          snapshot.documents.some((doc) => doc.document_id === prev)
+            ? prev
+            : snapshot.documents[0].document_id,
+        )
+      } else {
+        setComposerDocId('')
+      }
       return snapshot
     } catch (err) {
       setWorkspaceError(
@@ -249,7 +241,6 @@ export default function App() {
     })()
   }, [refreshHealth, refreshWorkspace])
 
-  // Poll real SQLite-backed generation progress while lesson generation is active
   useEffect(() => {
     if (!generatingLesson || !activeDocument) return
     let cancelled = false
@@ -279,23 +270,6 @@ export default function App() {
     }
   }, [generatingLesson, activeDocument, generationStartedAtMs])
 
-  const recordSessionVisit = useCallback(
-    (entry: Omit<ActivityEvent, 'id' | 'timestamp'>) => {
-      setSessionActivity((prev) => {
-        const nextEvent: ActivityEvent = {
-          ...entry,
-          id: `session-${entry.kind}-${entry.lessonId ?? entry.documentId}`,
-          timestamp: new Date().toISOString(),
-        }
-        return [
-          nextEvent,
-          ...prev.filter((item) => item.id !== nextEvent.id),
-        ].slice(0, 6)
-      })
-    },
-    [],
-  )
-
   async function handleSelectSavedLesson(lessonId: string) {
     setLessonErrorInfo(null)
     try {
@@ -307,15 +281,50 @@ export default function App() {
     }
   }
 
-  async function openInStudio(
-    documentId: string,
-    options?: { tab?: WorkspaceTab; lessonId?: string; logVisit?: boolean },
+  async function runGenerationForDocument(
+    docId: string,
+    params: {
+      selectedSectionId: string | null
+      preferences: LessonPreferences
+      forceRegenerate: boolean
+    },
   ) {
-    const targetTab = options?.tab ?? 'learning-path'
-    setActiveNav('studio')
-    setActiveTab(targetTab)
+    setGenerationStartedAtMs(Date.now())
+    setGenerationStatus(null)
+    setGeneratingLesson(true)
+    setLessonErrorInfo(null)
+    try {
+      const generated = await generateLesson({
+        document_id: docId,
+        selected_section_id: params.selectedSectionId,
+        learning_preferences: params.preferences,
+        force_regenerate: params.forceRegenerate,
+      })
+      setActiveLesson(generated)
+      setSelectedTopicId(generated.topics[0]?.id ?? null)
+      const [summaries, latestStatus] = await Promise.all([
+        listDocumentLessons(docId),
+        getLessonGenerationStatus(docId).catch(() => null),
+      ])
+      setLessons(summaries)
+      setGenerationStatus(latestStatus)
+      await syncWorkspaceSnapshot()
+    } catch (err) {
+      setLessonErrorInfo(describeLessonError(err))
+      const latestStatus = await getLessonGenerationStatus(docId).catch(() => null)
+      setGenerationStatus(latestStatus)
+    } finally {
+      setGeneratingLesson(false)
+    }
+  }
+
+  async function openInClassroom(
+    documentId: string,
+    options?: { tab?: ClassroomSubTab; lessonId?: string },
+  ) {
+    setActiveView('classroom')
+    setClassroomTab(options?.tab ?? 'whiteboard')
     setReturnedFromCitation(false)
-    setMobileMenuOpen(false)
 
     if (activeDocument?.document_id !== documentId) {
       setLoadingDetail(true)
@@ -335,26 +344,29 @@ export default function App() {
     } else if (options?.lessonId && activeLesson?.lesson_id !== options.lessonId) {
       await handleSelectSavedLesson(options.lessonId)
     }
+  }
 
-    if (options?.logVisit) {
-      const matchedLesson = options.lessonId
-        ? allLessons.find((item) => item.lesson_id === options.lessonId)
-        : undefined
-      const matchedDoc = workspaceDocuments.find(
-        (item) => item.document_id === documentId,
-      )
-      recordSessionVisit({
-        kind: 'lesson_opened',
-        title: matchedLesson
-          ? `Opened ${matchedLesson.subject}`
-          : `Opened ${matchedDoc?.metadata.title || matchedDoc?.filename || 'Document'}`,
-        subtitle: matchedLesson
-          ? `Resumed learning path · ${matchedLesson.document_title}`
-          : targetTab === 'source'
-            ? 'Inspecting extracted source pages'
-            : 'Opened in Learning Studio',
-        documentId,
-        lessonId: options.lessonId,
+  async function handleStartLearningFromHome(params: {
+    question: string
+    mode: ComposerMode
+    documentId: string | null
+  }) {
+    if (!params.documentId) return
+    await openInClassroom(params.documentId, { tab: 'whiteboard' })
+
+    if (params.question.trim()) {
+      await runGenerationForDocument(params.documentId, {
+        selectedSectionId: null,
+        preferences: {
+          learning_goal: params.question,
+          target_level: 'auto',
+          pacing: 'balanced',
+          focus_notes:
+            params.mode === 'topic'
+              ? 'Teach conceptually step by step with visual derivations'
+              : '',
+        },
+        forceRegenerate: false,
       })
     }
   }
@@ -365,8 +377,9 @@ export default function App() {
     try {
       const created = await uploadDocument(file)
       setActiveDocument(created)
+      setComposerDocId(created.document_id)
       setCurrentPage(1)
-      setActiveTab('learning-path')
+      setClassroomTab('whiteboard')
       setReturnedFromCitation(false)
       setLessons([])
       setActiveLesson(null)
@@ -374,30 +387,11 @@ export default function App() {
       setSelectedTopicId(null)
       setLessonErrorInfo(null)
       await syncWorkspaceSnapshot()
-      setActiveNav('studio')
+      setActiveView('classroom')
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Upload failed.')
     } finally {
       setUploading(false)
-    }
-  }
-
-  async function handleSelectDocument(documentId: string) {
-    if (activeDocument?.document_id === documentId) return
-    setLoadingDetail(true)
-    setUploadError('')
-    setReturnedFromCitation(false)
-    try {
-      const detail = await getDocument(documentId)
-      setActiveDocument(detail)
-      setCurrentPage(1)
-      await loadLessonsForDocument(documentId)
-    } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : 'Failed to load document.',
-      )
-    } finally {
-      setLoadingDetail(false)
     }
   }
 
@@ -432,419 +426,116 @@ export default function App() {
     }
   }
 
-  async function handleGenerateLesson(params: {
-    selectedSectionId: string | null
-    preferences: LessonPreferences
-    forceRegenerate: boolean
-  }) {
-    if (!activeDocument) return
-    setGenerationStartedAtMs(Date.now())
-    setGenerationStatus(null)
-    setGeneratingLesson(true)
-    setLessonErrorInfo(null)
-    try {
-      const generated = await generateLesson({
-        document_id: activeDocument.document_id,
-        selected_section_id: params.selectedSectionId,
-        learning_preferences: params.preferences,
-        force_regenerate: params.forceRegenerate,
-      })
-      setActiveLesson(generated)
-      setSelectedTopicId(generated.topics[0]?.id ?? null)
-      const [summaries, latestStatus] = await Promise.all([
-        listDocumentLessons(activeDocument.document_id),
-        getLessonGenerationStatus(activeDocument.document_id).catch(() => null),
-      ])
-      setLessons(summaries)
-      setGenerationStatus(latestStatus)
-      await syncWorkspaceSnapshot()
-    } catch (err) {
-      setLessonErrorInfo(describeLessonError(err))
-      const latestStatus = await getLessonGenerationStatus(
-        activeDocument.document_id,
-      ).catch(() => null)
-      setGenerationStatus(latestStatus)
-    } finally {
-      setGeneratingLesson(false)
-    }
-  }
-
   function handleInspectCitedPage(pageNumber: number) {
     setCurrentPage(pageNumber)
-    setActiveTab('source')
+    setClassroomTab('source')
     setReturnedFromCitation(true)
   }
-
-  function handleStartLearning() {
-    if (allLessons[0]) {
-      void openInStudio(allLessons[0].document_id, {
-        tab: 'learning-path',
-        lessonId: allLessons[0].lesson_id,
-        logVisit: true,
-      })
-      return
-    }
-    if (workspaceDocuments[0]) {
-      void openInStudio(workspaceDocuments[0].document_id, {
-        tab: 'learning-path',
-        logVisit: true,
-      })
-      return
-    }
-    setActiveNav('documents')
-  }
-
-  const activityEvents: ActivityEvent[] = useMemo(() => {
-    const derivedDocEvents: ActivityEvent[] = workspaceDocuments.map((doc) => ({
-      id: `doc-${doc.document_id}`,
-      kind: 'document_added',
-      title: `Added ${doc.metadata.title || doc.filename}`,
-      subtitle: `${doc.page_count} pages · ${doc.section_count} sections`,
-      timestamp: doc.created_at,
-      documentId: doc.document_id,
-    }))
-
-    const derivedLessonEvents: ActivityEvent[] = allLessons.map((lesson) => ({
-      id: `lesson-${lesson.lesson_id}`,
-      kind: 'lesson_generated',
-      title: `Generated ${lesson.subject}`,
-      subtitle: `${lesson.topic_count} topics · ${lesson.document_title}`,
-      timestamp: lesson.created_at,
-      documentId: lesson.document_id,
-      lessonId: lesson.lesson_id,
-    }))
-
-    return [...sessionActivity, ...derivedLessonEvents, ...derivedDocEvents].sort(
-      (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp),
-    )
-  }, [sessionActivity, allLessons, workspaceDocuments])
 
   const activeDocumentTitle = activeDocument
     ? activeDocument.metadata.title || activeDocument.filename
     : undefined
 
   return (
-    <div className="flex min-h-screen bg-[#0b0f17] text-[#e6edf7]">
-      <Sidebar
-        activeNav={activeNav}
-        collapsed={sidebarCollapsed}
-        mobileOpen={mobileMenuOpen}
+    <div className="paper-grid-bg flex min-h-screen flex-col text-[#1f241d]">
+      <ClassroomNav
+        activeView={activeView}
+        hasActiveClassroom={Boolean(activeLesson || activeDocument)}
+        activeDocumentTitle={activeDocumentTitle}
         documentCount={workspaceDocuments.length}
-        lessonCount={allLessons.length}
-        onSelectNav={(nav) => {
-          setActiveNav(nav)
-          setMobileMenuOpen(false)
-        }}
-        onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
-        onCloseMobile={() => setMobileMenuOpen(false)}
+        health={health}
+        healthError={healthError}
+        onSelectView={setActiveView}
       />
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <HeaderBar
-          activeNav={activeNav}
-          activeDocumentTitle={activeDocumentTitle}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          documents={workspaceDocuments}
-          lessons={allLessons}
-          health={health}
-          healthError={healthError}
-          onOpenMobileMenu={() => setMobileMenuOpen(true)}
-          onOpenDocument={(docId) =>
-            void openInStudio(docId, { tab: 'source', logVisit: true })
-          }
-          onOpenLesson={(docId, lessonId) =>
-            void openInStudio(docId, {
-              tab: 'learning-path',
-              lessonId,
-              logVisit: true,
-            })
-          }
-        />
+      <main className="mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 sm:px-6 lg:px-10">
+        {activeView === 'explore' && (
+          <HomeView
+            documents={workspaceDocuments}
+            allLessons={allLessons}
+            selectedDocId={composerDocId}
+            loading={workspaceLoading}
+            error={workspaceError}
+            uploading={uploading}
+            uploadError={uploadError}
+            onRetry={() => void refreshWorkspace()}
+            onSelectDocId={setComposerDocId}
+            onStartLearning={(params) => void handleStartLearningFromHome(params)}
+            onUploadPdf={handleUpload}
+            onOpenLessonInClassroom={(docId, lessonId) =>
+              void openInClassroom(docId, { tab: 'whiteboard', lessonId })
+            }
+            onOpenDocumentInClassroom={(docId) =>
+              void openInClassroom(docId, { tab: 'whiteboard' })
+            }
+            onOpenLibrary={() => setActiveView('library')}
+          />
+        )}
 
-        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-6 sm:px-6 lg:px-8">
-          {activeNav === 'dashboard' && (
-            <DashboardView
-              documents={workspaceDocuments}
-              allLessons={allLessons}
-              activityEvents={activityEvents}
-              loading={workspaceLoading}
-              error={workspaceError}
-              searchQuery={searchQuery}
-              onRetry={() => void refreshWorkspace()}
-              onStartLearning={handleStartLearning}
-              onUploadPdf={() => setActiveNav('documents')}
-              onExploreDocuments={() => setActiveNav('documents')}
-              onViewAllLessons={() => setActiveNav('lessons')}
-              onOpenDocument={(docId) =>
-                void openInStudio(docId, { tab: 'source', logVisit: true })
-              }
-              onOpenDocumentLessons={(docId) =>
-                void openInStudio(docId, { tab: 'learning-path', logVisit: true })
-              }
-              onContinueLesson={(docId, lessonId) =>
-                void openInStudio(docId, {
-                  tab: 'learning-path',
-                  lessonId,
-                  logVisit: true,
-                })
-              }
-              onOpenActivity={(event) => {
-                if (event.lessonId) {
-                  void openInStudio(event.documentId, {
-                    tab: 'learning-path',
-                    lessonId: event.lessonId,
-                    logVisit: true,
-                  })
-                } else {
-                  void openInStudio(event.documentId, {
-                    tab: 'source',
-                    logVisit: true,
-                  })
-                }
-              }}
-            />
-          )}
+        {activeView === 'classroom' && (
+          <ClassroomView
+            document={activeDocument}
+            loadingDetail={loadingDetail}
+            lessons={lessons}
+            activeLesson={activeLesson}
+            selectedTopicId={selectedTopicId}
+            subTab={classroomTab}
+            currentPage={currentPage}
+            returnedFromCitation={returnedFromCitation}
+            generatingLesson={generatingLesson}
+            generationStatus={generationStatus}
+            lessonErrorInfo={lessonErrorInfo}
+            onBackToExplore={() => setActiveView('explore')}
+            onOpenLibrary={() => setActiveView('library')}
+            onChangeSubTab={(tab) => {
+              setClassroomTab(tab)
+              if (tab !== 'source') setReturnedFromCitation(false)
+            }}
+            onSelectTopic={setSelectedTopicId}
+            onSelectSavedLesson={(id) => void handleSelectSavedLesson(id)}
+            onGenerate={async (params) => {
+              if (!activeDocument) return
+              await runGenerationForDocument(activeDocument.document_id, params)
+            }}
+            onInspectPage={handleInspectCitedPage}
+            onSelectPage={setCurrentPage}
+            onReturnFromCitation={() => {
+              setClassroomTab('whiteboard')
+              setReturnedFromCitation(false)
+            }}
+          />
+        )}
 
-          {activeNav === 'documents' && (
-            <DocumentsView
-              documents={workspaceDocuments}
-              loading={workspaceLoading}
-              error={workspaceError}
-              searchQuery={searchQuery}
-              uploading={uploading}
-              uploadError={uploadError}
-              deletingId={deletingId}
-              onRetry={() => void refreshWorkspace()}
-              onUpload={handleUpload}
-              onOpenDocument={(docId) =>
-                void openInStudio(docId, { tab: 'source', logVisit: true })
-              }
-              onOpenDocumentLessons={(docId) =>
-                void openInStudio(docId, { tab: 'learning-path', logVisit: true })
-              }
-              onDeleteDocument={(docId) => void handleDeleteDocument(docId)}
-            />
-          )}
+        {activeView === 'library' && (
+          <LibraryView
+            documents={workspaceDocuments}
+            loading={workspaceLoading}
+            error={workspaceError}
+            uploading={uploading}
+            uploadError={uploadError}
+            deletingId={deletingId}
+            onRetry={() => void refreshWorkspace()}
+            onUpload={handleUpload}
+            onOpenSourcePages={(docId) =>
+              void openInClassroom(docId, { tab: 'source' })
+            }
+            onOpenDocumentClassroom={(docId) =>
+              void openInClassroom(docId, { tab: 'whiteboard' })
+            }
+            onOpenLesson={(docId, lessonId) =>
+              void openInClassroom(docId, { tab: 'whiteboard', lessonId })
+            }
+            onDeleteDocument={(docId) => void handleDeleteDocument(docId)}
+          />
+        )}
+      </main>
 
-          {activeNav === 'lessons' && (
-            <RecentLessonsView
-              lessons={allLessons}
-              loading={workspaceLoading}
-              error={workspaceError}
-              searchQuery={searchQuery}
-              onRetry={() => void refreshWorkspace()}
-              onExploreDocuments={() => setActiveNav('documents')}
-              onContinueLesson={(docId, lessonId) =>
-                void openInStudio(docId, {
-                  tab: 'learning-path',
-                  lessonId,
-                  logVisit: true,
-                })
-              }
-            />
-          )}
-
-          {activeNav === 'settings' && (
-            <SettingsView
-              health={health}
-              healthError={healthError}
-              onRefreshHealth={() => void refreshHealth()}
-            />
-          )}
-
-          {activeNav === 'studio' && (
-            <div className="space-y-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-[#121a29] px-4 py-3">
-                <div className="min-w-0">
-                  <p className="m-0 font-mono text-[10px] tracking-[0.14em] text-[#e07a5f] uppercase">
-                    Active Learning Studio
-                  </p>
-                  <p className="m-0 truncate text-xs text-slate-300">
-                    {activeDocumentTitle
-                      ? `Studying ${activeDocumentTitle} with page-grounded citations`
-                      : 'Select or upload a PDF to begin generating structured learning paths.'}
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveNav('dashboard')}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-[#162033] px-3 py-1.5 text-xs font-medium text-slate-200 transition-colors hover:border-slate-600 hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e07a5f]"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Back to Dashboard</span>
-                </button>
-              </div>
-
-              <section className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
-                <div className="flex flex-col gap-5">
-                  <UploadPanel
-                    busy={uploading}
-                    error={uploadError}
-                    onUpload={handleUpload}
-                  />
-                  <DocumentLibrary
-                    documents={workspaceDocuments}
-                    selectedId={activeDocument?.document_id ?? null}
-                    loadingList={workspaceLoading}
-                    deletingId={deletingId}
-                    onSelect={(id) => void handleSelectDocument(id)}
-                    onDelete={(id) => void handleDeleteDocument(id)}
-                  />
-                  <aside className="rounded-[13px] border border-[#dedbd1] bg-[#eae9df] p-5 text-[#262923]">
-                    <p className="m-0 font-mono text-[10px] tracking-[0.15em] text-[#a35e40]">
-                      PHASE 1–2 ACTIVE
-                    </p>
-                    <h3 className="mt-2 mb-2 font-serif text-xl font-medium text-[#262923]">
-                      Grounded AI lesson planning.
-                    </h3>
-                    <p className="m-0 text-xs leading-relaxed text-[#5c5d53]">
-                      Every generated topic and checkpoint is validated with Pydantic and
-                      anchored to exact PDF page citations. Interactive tutoring,
-                      tldraw/KaTeX/Plotly whiteboards, and narrated lectures arrive in
-                      upcoming milestones.
-                    </p>
-                  </aside>
-                </div>
-
-                <div className="flex min-w-0 flex-col gap-5">
-                  {loadingDetail ? (
-                    <div className="flex min-h-[320px] items-center justify-center rounded-[13px] border border-[#e4e0d6] bg-[#fbfaf6] p-8 text-sm text-[#77786e]">
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#a45d40]" />
-                      Loading extracted document…
-                    </div>
-                  ) : activeDocument ? (
-                    <>
-                      <DocumentOverview document={activeDocument} />
-
-                      <div
-                        role="tablist"
-                        aria-label="Document workspace views"
-                        className="flex flex-wrap items-center gap-2 rounded-[11px] border border-[#e4e0d6] bg-[#f7f5ef] p-1.5 text-[#262923]"
-                      >
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={activeTab === 'learning-path'}
-                          onClick={() => {
-                            setActiveTab('learning-path')
-                            setReturnedFromCitation(false)
-                          }}
-                          className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-[8px] px-4 py-2 text-xs font-medium ${
-                            activeTab === 'learning-path'
-                              ? 'bg-[#303c32] text-[#fffdf6]'
-                              : 'bg-transparent text-[#4d5047] hover:bg-[#ece8dc]'
-                          }`}
-                        >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          <span>AI Learning Path</span>
-                          {lessons.length > 0 && (
-                            <span className="rounded-full bg-white/15 px-1.5 py-0.5 font-mono text-[10px]">
-                              {lessons.length}
-                            </span>
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={activeTab === 'source'}
-                          onClick={() => setActiveTab('source')}
-                          className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-[8px] px-4 py-2 text-xs font-medium ${
-                            activeTab === 'source'
-                              ? 'bg-[#303c32] text-[#fffdf6]'
-                              : 'bg-transparent text-[#4d5047] hover:bg-[#ece8dc]'
-                          }`}
-                        >
-                          <BookOpenText className="h-3.5 w-3.5" />
-                          <span>Source Document ({activeDocument.page_count} pages)</span>
-                        </button>
-                      </div>
-
-                      {activeTab === 'learning-path' ? (
-                        <div className="space-y-5">
-                          <LessonGeneratorCard
-                            document={activeDocument}
-                            lessons={lessons}
-                            activeLessonId={activeLesson?.lesson_id ?? null}
-                            generating={generatingLesson}
-                            generationStatus={generationStatus}
-                            errorInfo={lessonErrorInfo}
-                            onGenerate={handleGenerateLesson}
-                            onSelectSavedLesson={(id) => void handleSelectSavedLesson(id)}
-                          />
-                          {activeLesson && (
-                            <LessonPlanPanel
-                              lesson={activeLesson}
-                              sections={activeDocument.sections}
-                              selectedTopicId={selectedTopicId}
-                              onSelectTopic={setSelectedTopicId}
-                              onInspectPage={handleInspectCitedPage}
-                            />
-                          )}
-                        </div>
-                      ) : (
-                        <div className="space-y-4">
-                          {returnedFromCitation && (
-                            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] border border-[#dfc8b6] bg-[#f8efe7] px-4 py-2.5 text-xs text-[#6e3f23]">
-                              <span>Inspecting source citation on Page {currentPage}.</span>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActiveTab('learning-path')
-                                  setReturnedFromCitation(false)
-                                }}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded bg-[#a45d40] px-2.5 py-1 font-medium text-white hover:bg-[#8d4c31]"
-                              >
-                                <ArrowLeft className="h-3 w-3" />
-                                Back to Learning Path
-                              </button>
-                            </div>
-                          )}
-                          <div className="grid grid-cols-1 gap-5 xl:grid-cols-[310px_minmax(0,1fr)]">
-                            <SectionOutline
-                              sections={activeDocument.sections}
-                              currentPage={currentPage}
-                              onJumpToPage={setCurrentPage}
-                            />
-                            <PageTextExplorer
-                              pages={activeDocument.pages}
-                              currentPage={currentPage}
-                              onSelectPage={setCurrentPage}
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  ) : (
-                    <div className="flex min-h-[380px] flex-col items-center justify-center rounded-[13px] border border-dashed border-slate-700 bg-[#121a29] p-10 text-center">
-                      <span className="text-3xl text-[#e07a5f]" aria-hidden="true">
-                        ✳
-                      </span>
-                      <h2 className="mt-3 mb-2 font-serif text-2xl font-medium text-slate-100">
-                        Ready for your first PDF
-                      </h2>
-                      <p className="m-0 max-w-md text-xs leading-relaxed text-slate-400">
-                        Upload a textbook chapter, lecture slide deck, or research paper on the
-                        left to inspect extracted pages and generate a structured AI learning
-                        path.
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </section>
-            </div>
-          )}
-        </main>
-
-        <footer className="border-t border-slate-800/80 px-4 py-4 font-mono text-[10px] tracking-[0.08em] text-slate-500 sm:px-6 lg:px-8">
-          <div className="mx-auto flex max-w-[1440px] flex-wrap justify-between gap-2">
-            <span>AI LEARNING STUDIO · PERSONAL AI CLASSROOM</span>
-            <span>LOCAL FASTAPI + SQLITE + PYMUPDF + PROVIDER ADAPTER</span>
-          </div>
-        </footer>
-      </div>
+      <footer className="border-t border-[#e5dfd2] px-4 py-5 font-mono text-[10px] tracking-[0.1em] text-[#7a7e72] sm:px-6 lg:px-10">
+        <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-2">
+          <span>AI LEARNING STUDIO · ANY PDF. ANY SUBJECT. YOUR PERSONAL AI CLASSROOM.</span>
+          <span>FASTAPI + SQLITE + PYMUPDF + GROUNDED CITATIONS</span>
+        </div>
+      </footer>
     </div>
   )
 }
