@@ -38,6 +38,8 @@ interface ClassroomViewProps {
   generatingLesson: boolean
   generationStatus: LessonGenerationStatus | null
   lessonErrorInfo: LessonErrorInfo | null
+  extractingDocument?: boolean
+  extractError?: string
   onBackToExplore: () => void
   onOpenLibrary: () => void
   onChangeSubTab: (tab: ClassroomSubTab) => void
@@ -48,6 +50,7 @@ interface ClassroomViewProps {
     preferences: LessonPreferences
     forceRegenerate: boolean
   }) => Promise<void>
+  onReextractDocument?: (force: boolean) => void
   onInspectPage: (pageNumber: number) => void
   onSelectPage: (pageNumber: number) => void
   onReturnFromCitation: () => void
@@ -65,12 +68,15 @@ export function ClassroomView({
   generatingLesson,
   generationStatus,
   lessonErrorInfo,
+  extractingDocument = false,
+  extractError = '',
   onBackToExplore,
   onOpenLibrary,
   onChangeSubTab,
   onSelectTopic,
   onSelectSavedLesson,
   onGenerate,
+  onReextractDocument,
   onInspectPage,
   onSelectPage,
   onReturnFromCitation,
@@ -397,11 +403,17 @@ export function ClassroomView({
             </div>
           )}
 
-          <DocumentOverview document={document} />
+          <DocumentOverview
+            document={document}
+            extracting={extractingDocument}
+            extractError={extractError}
+            onReextract={onReextractDocument}
+          />
 
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-[320px_minmax(0,1fr)]">
             <SectionOutline
               sections={document.sections}
+              headingSource={document.heading_source}
               currentPage={currentPage}
               onJumpToPage={onSelectPage}
             />

@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError } from './api/client'
 import { fetchWorkspaceSnapshot } from './api/dashboard'
-import { deleteDocument, fetchHealth, getDocument, uploadDocument } from './api/documents'
+import {
+  deleteDocument,
+  extractDocument,
+  fetchHealth,
+  getDocument,
+  uploadDocument,
+} from './api/documents'
 import {
   generateLesson,
   getLesson,
@@ -124,6 +130,8 @@ export default function App() {
   const [uploadError, setUploadError] = useState('')
   const [lastUploadedDoc, setLastUploadedDoc] = useState<DocumentDetail | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
+  const [extractingDocument, setExtractingDocument] = useState(false)
+  const [extractError, setExtractError] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [returnedFromCitation, setReturnedFromCitation] = useState(false)
 
@@ -331,6 +339,7 @@ export default function App() {
     if (activeDocument?.document_id !== documentId) {
       setLoadingDetail(true)
       setUploadError('')
+      setExtractError('')
       try {
         const detail = await getDocument(documentId)
         setActiveDocument(detail)
@@ -440,6 +449,24 @@ export default function App() {
     setReturnedFromCitation(true)
   }
 
+  async function handleReextractDocument(force: boolean) {
+    if (!activeDocument || extractingDocument) return
+    setExtractingDocument(true)
+    setExtractError('')
+    try {
+      await extractDocument(activeDocument.document_id, force)
+      const [detail] = await Promise.all([
+        getDocument(activeDocument.document_id),
+        syncWorkspaceSnapshot(),
+      ])
+      setActiveDocument(detail)
+    } catch (err) {
+      setExtractError(err instanceof Error ? err.message : 'PDF extraction failed.')
+    } finally {
+      setExtractingDocument(false)
+    }
+  }
+
   const activeDocumentTitle = activeDocument
     ? activeDocument.metadata.title || activeDocument.filename
     : undefined
@@ -497,6 +524,8 @@ export default function App() {
             generatingLesson={generatingLesson}
             generationStatus={generationStatus}
             lessonErrorInfo={lessonErrorInfo}
+            extractingDocument={extractingDocument}
+            extractError={extractError}
             onBackToExplore={() => setActiveView('explore')}
             onOpenLibrary={() => setActiveView('library')}
             onChangeSubTab={(tab) => {
@@ -509,6 +538,7 @@ export default function App() {
               if (!activeDocument) return
               await runGenerationForDocument(activeDocument.document_id, params)
             }}
+            onReextractDocument={(force) => void handleReextractDocument(force)}
             onInspectPage={handleInspectCitedPage}
             onSelectPage={setCurrentPage}
             onReturnFromCitation={() => {

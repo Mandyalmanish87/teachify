@@ -13,14 +13,19 @@ from app.core.exceptions import (
     DocumentNotFoundError,
     DocumentTooLargeError,
     InvalidDocumentError,
+    PageNotFoundError,
 )
 from app.db.document_repository import DocumentRepository
 from app.models.document import (
     DocumentDeleteResponse,
     DocumentDetail,
+    DocumentExtractionInfo,
+    DocumentOutlineResponse,
+    DocumentPage,
+    DocumentPagesResponse,
     DocumentSummary,
 )
-from app.services.pdf_extractor import extract_pdf_content
+from app.services.pdf_extractor import CURRENT_EXTRACTOR_VERSION, extract_pdf_content
 
 _UPLOAD_CHUNK_SIZE = 256 * 1024
 _ALLOWED_PDF_MIME_TYPES = {
@@ -159,8 +164,14 @@ class DocumentService:
                 metadata=extraction.metadata,
                 page_count=extraction.page_count,
                 extracted_characters=extraction.extracted_characters,
+                text_page_count=extraction.text_page_count,
+                empty_page_count=extraction.empty_page_count,
+                ocr_needed_page_count=extraction.ocr_needed_page_count,
                 has_selectable_text=extraction.has_selectable_text,
                 heading_source=extraction.heading_source,
+                extraction_status="completed",
+                extractor_version=extraction.extractor_version,
+                extracted_at=created_at,
                 created_at=created_at,
                 pages=extraction.pages,
                 sections=extraction.sections,
@@ -188,6 +199,127 @@ class DocumentService:
         if document is None:
             raise DocumentNotFoundError(document_id)
         return document
+
+    def get_extraction_info(self, document_id: str) -> DocumentExtractionInfo:
+        """Return extraction status, metadata, and page statistics for a stored PDF."""
+        info = self.repository.get_extraction_info(
+            document_id, CURRENT_EXTRACTOR_VERSION, reused_cached=True
+        )
+        if info is None:
+            raise DocumentNotFoundError(document_id)
+        return info
+
+    def list_pages(
+        self, document_id: str, *, offset: int = 0, limit: int = 50
+    ) -> DocumentPagesResponse:
+        """Return paginated 1-based pages for a stored PDF."""
+        result = self.repository.list_pages(document_id, offset=offset, limit=limit)
+        if result is None:
+            raise DocumentNotFoundError(document_id)
+        total_pages, pages = result
+        return DocumentPagesResponse(
+            document_id=document_id,
+            total_pages=total_pages,
+            offset=offset,
+            limit=limit,
+            pages=pages,
+        )
+
+    def get_page(self, document_id: str, page_number: int) -> DocumentPage:
+        """Return a single extracted 1-based page or raise PageNotFoundError."""
+        result = self.repository.get_page(document_id, page_number)
+        if result is None:
+            raise DocumentNotFoundError(document_id)
+        total_pages, page = result
+        if page is None:
+            raise PageNotFoundError(document_id, page_number, total_pages)
+        return page
+
+    def get_outline(self, document_id: str) -> DocumentOutlineResponse:
+        """Return structured chapter/section headings with page references."""
+        outline = self.repository.get_outline(document_id)
+        if outline is None:
+            raise DocumentNotFoundError(document_id)
+        return outline
+
+    def extract_document(self, document_id: str, *, force: bool = False) -> DocumentExtractionInfo:
+        """Extract or re-extract a stored PDF if needed, persisting failure status on error."""
+        existing = self.repository.get_extraction_info(
+            document_id, CURRENT_EXTRACTOR_VERSION, reused_cached=True
+        )
+        if existing is None:
+            raise DocumentNotFoundError(document_id)
+
+        if not force and not existing.needs_reextraction:
+            return existing
+
+        stored_rel = self.repository.get_stored_path(document_id)
+        storage_root = self.settings.resolve_storage_dir().resolve()
+        blob_path = (storage_root / str(stored_rel or "")).resolve()
+        now = datetime.now(timezone.utc).isoformat()
+
+        if not stored_rel or not blob_path.is_relative_to(self.uploads_dir) or not blob_path.is_file():
+            error_msg = "Stored PDF file could not be located on disk for extraction."
+            self.repository.update_extraction_status(
+                document_id,
+                extraction_status="failed",
+                extractor_version=CURRENT_EXTRACTOR_VERSION,
+                extracted_at=now,
+                extraction_error=error_msg,
+            )
+            raise InvalidDocumentError(error_msg, status_code=404, code="document_file_missing")
+
+        self.repository.update_extraction_status(
+            document_id,
+            extraction_status="processing",
+            extractor_version=CURRENT_EXTRACTOR_VERSION,
+            extracted_at=now,
+            extraction_error="",
+        )
+
+        try:
+            extraction = extract_pdf_content(blob_path.read_bytes(), document_id=document_id)
+            self.repository.replace_extraction(
+                document_id=document_id,
+                metadata=extraction.metadata,
+                page_count=extraction.page_count,
+                extracted_characters=extraction.extracted_characters,
+                text_page_count=extraction.text_page_count,
+                empty_page_count=extraction.empty_page_count,
+                ocr_needed_page_count=extraction.ocr_needed_page_count,
+                has_selectable_text=extraction.has_selectable_text,
+                heading_source=extraction.heading_source,
+                extractor_version=extraction.extractor_version,
+                extracted_at=datetime.now(timezone.utc).isoformat(),
+                pages=extraction.pages,
+                sections=extraction.sections,
+            )
+        except InvalidDocumentError as exc:
+            self.repository.update_extraction_status(
+                document_id,
+                extraction_status="failed",
+                extractor_version=CURRENT_EXTRACTOR_VERSION,
+                extracted_at=datetime.now(timezone.utc).isoformat(),
+                extraction_error=exc.detail,
+            )
+            raise
+        except Exception as exc:
+            error_msg = f"Unexpected failure while extracting PDF: {exc}"
+            self.repository.update_extraction_status(
+                document_id,
+                extraction_status="failed",
+                extractor_version=CURRENT_EXTRACTOR_VERSION,
+                extracted_at=datetime.now(timezone.utc).isoformat(),
+                extraction_error=error_msg,
+            )
+            raise InvalidDocumentError(error_msg, status_code=422, code="extraction_failed") from exc
+
+        updated = self.repository.get_extraction_info(
+            document_id, CURRENT_EXTRACTOR_VERSION, reused_cached=False
+        )
+        if updated is None:
+            raise DocumentNotFoundError(document_id)
+        return updated
 
     def delete_document(self, document_id: str) -> DocumentDeleteResponse:
         """Delete a document from SQLite and safely remove its stored PDF blob."""

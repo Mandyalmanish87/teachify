@@ -43,6 +43,17 @@ class DocumentNotFoundError(AppError):
         )
 
 
+class PageNotFoundError(AppError):
+    """Raised when a requested PDF page number is outside the document range."""
+
+    def __init__(self, document_id: str, page_number: int, page_count: int) -> None:
+        super().__init__(
+            status_code=404,
+            code="page_not_found",
+            detail=f"Page {page_number} does not exist in document '{document_id}' (1–{page_count}).",
+        )
+
+
 class DocumentUnprocessableForLessonError(AppError):
     """Raised when a document lacks selectable text required for lesson planning."""
 

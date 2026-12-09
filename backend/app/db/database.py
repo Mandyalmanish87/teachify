@@ -16,10 +16,20 @@ CREATE TABLE IF NOT EXISTS documents (
     author TEXT NOT NULL DEFAULT '',
     subject TEXT NOT NULL DEFAULT '',
     creator TEXT NOT NULL DEFAULT '',
+    producer TEXT NOT NULL DEFAULT '',
+    pdf_creation_date TEXT NOT NULL DEFAULT '',
+    pdf_mod_date TEXT NOT NULL DEFAULT '',
     page_count INTEGER NOT NULL,
     extracted_characters INTEGER NOT NULL,
+    text_page_count INTEGER NOT NULL DEFAULT 0,
+    empty_page_count INTEGER NOT NULL DEFAULT 0,
+    ocr_needed_page_count INTEGER NOT NULL DEFAULT 0,
     has_selectable_text INTEGER NOT NULL,
     heading_source TEXT NOT NULL DEFAULT 'none',
+    extraction_status TEXT NOT NULL DEFAULT 'completed',
+    extractor_version TEXT NOT NULL DEFAULT '2.0',
+    extracted_at TEXT NOT NULL DEFAULT '',
+    extraction_error TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 
@@ -30,6 +40,8 @@ CREATE TABLE IF NOT EXISTS document_pages (
     text TEXT NOT NULL,
     char_count INTEGER NOT NULL,
     word_count INTEGER NOT NULL,
+    has_meaningful_text INTEGER NOT NULL DEFAULT 1,
+    needs_ocr INTEGER NOT NULL DEFAULT 0,
     UNIQUE(document_id, page_number)
 );
 
@@ -126,12 +138,81 @@ def _connect(db_path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
+    rows = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+    return {str(row["name"]) for row in rows}
+
+
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """Safely add Day 4 extraction columns to existing databases without data loss."""
+    doc_cols = _table_columns(conn, "documents")
+    page_cols = _table_columns(conn, "document_pages")
+
+    doc_migrations: list[tuple[str, str]] = [
+        ("producer", "ALTER TABLE documents ADD COLUMN producer TEXT NOT NULL DEFAULT ''"),
+        ("pdf_creation_date", "ALTER TABLE documents ADD COLUMN pdf_creation_date TEXT NOT NULL DEFAULT ''"),
+        ("pdf_mod_date", "ALTER TABLE documents ADD COLUMN pdf_mod_date TEXT NOT NULL DEFAULT ''"),
+        ("text_page_count", "ALTER TABLE documents ADD COLUMN text_page_count INTEGER NOT NULL DEFAULT 0"),
+        ("empty_page_count", "ALTER TABLE documents ADD COLUMN empty_page_count INTEGER NOT NULL DEFAULT 0"),
+        ("ocr_needed_page_count", "ALTER TABLE documents ADD COLUMN ocr_needed_page_count INTEGER NOT NULL DEFAULT 0"),
+        ("extraction_status", "ALTER TABLE documents ADD COLUMN extraction_status TEXT NOT NULL DEFAULT 'completed'"),
+        ("extractor_version", "ALTER TABLE documents ADD COLUMN extractor_version TEXT NOT NULL DEFAULT '1.0'"),
+        ("extracted_at", "ALTER TABLE documents ADD COLUMN extracted_at TEXT NOT NULL DEFAULT ''"),
+        ("extraction_error", "ALTER TABLE documents ADD COLUMN extraction_error TEXT NOT NULL DEFAULT ''"),
+    ]
+    added_doc_cols: set[str] = set()
+    for col_name, stmt in doc_migrations:
+        if col_name not in doc_cols:
+            conn.execute(stmt)
+            added_doc_cols.add(col_name)
+
+    page_migrations: list[tuple[str, str]] = [
+        ("has_meaningful_text", "ALTER TABLE document_pages ADD COLUMN has_meaningful_text INTEGER NOT NULL DEFAULT 1"),
+        ("needs_ocr", "ALTER TABLE document_pages ADD COLUMN needs_ocr INTEGER NOT NULL DEFAULT 0"),
+    ]
+    added_page_cols: set[str] = set()
+    for col_name, stmt in page_migrations:
+        if col_name not in page_cols:
+            conn.execute(stmt)
+            added_page_cols.add(col_name)
+
+    if "has_meaningful_text" in added_page_cols:
+        conn.execute(
+            "UPDATE document_pages SET has_meaningful_text = CASE WHEN char_count >= 4 THEN 1 ELSE 0 END"
+        )
+
+    if "text_page_count" in added_doc_cols or "extracted_at" in added_doc_cols:
+        conn.execute(
+            """
+            UPDATE documents
+            SET
+                text_page_count = COALESCE(
+                    (SELECT COUNT(*) FROM document_pages p WHERE p.document_id = documents.id AND p.has_meaningful_text = 1),
+                    0
+                ),
+                empty_page_count = MAX(
+                    0,
+                    page_count - COALESCE(
+                        (SELECT COUNT(*) FROM document_pages p WHERE p.document_id = documents.id AND p.has_meaningful_text = 1),
+                        0
+                    )
+                ),
+                ocr_needed_page_count = CASE
+                    WHEN has_selectable_text = 0 THEN page_count
+                    ELSE 0
+                END,
+                extracted_at = CASE WHEN extracted_at = '' THEN created_at ELSE extracted_at END
+            """
+        )
+
+
 def init_db(db_path: Path) -> None:
-    """Create parent directory and initialize SQLite schema."""
+    """Create parent directory and initialize/migrate SQLite schema safely."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with _connect(db_path) as conn:
         conn.execute("PRAGMA journal_mode = WAL;")
         conn.executescript(SCHEMA_SQL)
+        _migrate_schema(conn)
         conn.commit()
 
 

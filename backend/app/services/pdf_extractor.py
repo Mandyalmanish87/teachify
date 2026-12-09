@@ -16,7 +16,11 @@ _NUMBERED_HEADING_RE = re.compile(
     re.IGNORECASE,
 )
 _PURE_NUMERIC_RE = re.compile(r"^[0-9ivxlcdm.\-/\s]+$", re.IGNORECASE)
+_PDF_DATE_RE = re.compile(
+    r"^(?:D:)?(\d{4})(\d{2})?(\d{2})?(\d{2})?(\d{2})?(\d{2})?(?:([+-])(\d{2})'?(\d{2})?'?|Z)?$"
+)
 _MAX_SECTIONS = 250
+CURRENT_EXTRACTOR_VERSION = "2.0"
 
 
 @dataclass(frozen=True)
@@ -48,17 +52,64 @@ class ExtractionResult:
 
     page_count: int
     extracted_characters: int
+    text_page_count: int
+    empty_page_count: int
+    ocr_needed_page_count: int
     has_selectable_text: bool
     heading_source: Literal["toc", "typography", "none"]
+    extractor_version: str
     metadata: DocumentMetadata
     pages: list[DocumentPage]
     sections: list[DocumentSection]
 
 
 def _clean_page_text(raw_text: str) -> str:
-    lines = [line.rstrip() for line in raw_text.splitlines()]
+    normalized = (
+        raw_text.replace("\r\n", "\n")
+        .replace("\r", "\n")
+        .replace("\xa0", " ")
+        .replace("\u200b", "")
+        .replace("\ufeff", "")
+    )
+    lines = [line.rstrip() for line in normalized.splitlines()]
     text = "\n".join(lines).strip()
     return re.sub(r"\n{3,}", "\n\n", text)
+
+
+def _format_pdf_date(raw: str | None) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    match = _PDF_DATE_RE.match(text)
+    if not match:
+        return text
+    year = match.group(1)
+    month = match.group(2) or "01"
+    day = match.group(3) or "01"
+    hour = match.group(4) or "00"
+    minute = match.group(5) or "00"
+    second = match.group(6) or "00"
+    sign = match.group(7)
+    tz_h = match.group(8)
+    tz_m = match.group(9) or "00"
+    if sign and tz_h:
+        tz = f"{sign}{tz_h}:{tz_m}"
+    elif text.endswith("Z"):
+        tz = "Z"
+    else:
+        tz = ""
+    return f"{year}-{month}-{day}T{hour}:{minute}:{second}{tz}"
+
+
+def _analyze_page_meaningfulness(page: pymupdf.Page, cleaned_text: str) -> tuple[bool, bool]:
+    """Determine if a page contains meaningful text and whether it requires future OCR."""
+    compact = re.sub(r"\s+", "", cleaned_text)
+    alnum_count = sum(1 for ch in compact if ch.isalnum())
+    has_meaningful = len(compact) >= 4 and alnum_count >= 4
+    if has_meaningful:
+        return True, False
+    has_visual_content = bool(page.get_images(full=False) or page.get_drawings())
+    return False, has_visual_content
 
 
 def _normalize_inline(text: str) -> str:
@@ -367,12 +418,15 @@ def extract_pdf_content(content: bytes | Path, document_id: str) -> ExtractionRe
         pages: list[DocumentPage] = []
         for page_number, page in enumerate(pdf, start=1):
             cleaned = _clean_page_text(page.get_text("text"))
+            has_meaningful_text, needs_ocr = _analyze_page_meaningfulness(page, cleaned)
             pages.append(
                 DocumentPage(
                     page_number=page_number,
                     text=cleaned,
                     char_count=len(cleaned),
                     word_count=len(cleaned.split()) if cleaned else 0,
+                    has_meaningful_text=has_meaningful_text,
+                    needs_ocr=needs_ocr,
                 )
             )
 
@@ -382,10 +436,16 @@ def extract_pdf_content(content: bytes | Path, document_id: str) -> ExtractionRe
             author=str(raw_meta.get("author") or "").strip(),
             subject=str(raw_meta.get("subject") or "").strip(),
             creator=str(raw_meta.get("creator") or "").strip(),
+            producer=str(raw_meta.get("producer") or "").strip(),
+            creation_date=_format_pdf_date(raw_meta.get("creationDate")),
+            mod_date=_format_pdf_date(raw_meta.get("modDate")),
         )
         page_count = pdf.page_count
         extracted_chars = sum(page.char_count for page in pages)
-        has_selectable_text = extracted_chars > 0
+        text_page_count = sum(1 for page in pages if page.has_meaningful_text)
+        empty_page_count = page_count - text_page_count
+        ocr_needed_page_count = sum(1 for page in pages if page.needs_ocr)
+        has_selectable_text = extracted_chars > 0 and text_page_count > 0
 
         raw_headings = _extract_toc_headings(pdf, page_count)
         heading_source: Literal["toc", "typography", "none"] = "toc" if raw_headings else "none"
@@ -397,8 +457,12 @@ def extract_pdf_content(content: bytes | Path, document_id: str) -> ExtractionRe
         return ExtractionResult(
             page_count=page_count,
             extracted_characters=extracted_chars,
+            text_page_count=text_page_count,
+            empty_page_count=empty_page_count,
+            ocr_needed_page_count=ocr_needed_page_count,
             has_selectable_text=has_selectable_text,
             heading_source=heading_source,
+            extractor_version=CURRENT_EXTRACTOR_VERSION,
             metadata=metadata,
             pages=pages,
             sections=sections,

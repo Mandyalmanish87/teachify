@@ -1,4 +1,11 @@
-import type { DocumentDetail, DocumentSummary, HealthStatus } from '../types/document'
+import type {
+  DocumentDetail,
+  DocumentExtractionInfo,
+  DocumentOutlineResponse,
+  DocumentPagesResponse,
+  DocumentSummary,
+  HealthStatus,
+} from '../types/document'
 import { API_BASE, ApiError, parseJsonOrThrow } from './client'
 
 export async function fetchHealth(): Promise<HealthStatus> {
@@ -14,6 +21,62 @@ export async function listDocuments(): Promise<DocumentSummary[]> {
 export async function getDocument(documentId: string): Promise<DocumentDetail> {
   const response = await fetch(`${API_BASE}/api/documents/${encodeURIComponent(documentId)}`)
   return parseJsonOrThrow<DocumentDetail>(response, 'Failed to load document details.')
+}
+
+export async function getDocumentExtraction(
+  documentId: string,
+): Promise<DocumentExtractionInfo> {
+  const response = await fetch(
+    `${API_BASE}/api/documents/${encodeURIComponent(documentId)}/extraction`,
+  )
+  return parseJsonOrThrow<DocumentExtractionInfo>(
+    response,
+    'Failed to load document extraction metadata.',
+  )
+}
+
+export async function extractDocument(
+  documentId: string,
+  force = false,
+): Promise<DocumentExtractionInfo> {
+  const response = await fetch(
+    `${API_BASE}/api/documents/${encodeURIComponent(documentId)}/extract`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ force }),
+    },
+  )
+  return parseJsonOrThrow<DocumentExtractionInfo>(
+    response,
+    'PDF extraction failed.',
+  )
+}
+
+export async function getDocumentPages(
+  documentId: string,
+  offset = 0,
+  limit = 50,
+): Promise<DocumentPagesResponse> {
+  const response = await fetch(
+    `${API_BASE}/api/documents/${encodeURIComponent(documentId)}/pages?offset=${offset}&limit=${limit}`,
+  )
+  return parseJsonOrThrow<DocumentPagesResponse>(
+    response,
+    'Failed to load extracted pages.',
+  )
+}
+
+export async function getDocumentOutline(
+  documentId: string,
+): Promise<DocumentOutlineResponse> {
+  const response = await fetch(
+    `${API_BASE}/api/documents/${encodeURIComponent(documentId)}/outline`,
+  )
+  return parseJsonOrThrow<DocumentOutlineResponse>(
+    response,
+    'Failed to load document outline.',
+  )
 }
 
 export interface UploadDocumentOptions {

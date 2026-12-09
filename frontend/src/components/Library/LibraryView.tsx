@@ -196,6 +196,29 @@ export function LibraryView({
                         <span>{formatShortDate(doc.created_at)}</span>
                       </p>
 
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-[10px]">
+                        <span
+                          className={`rounded-full px-2 py-0.5 ${
+                            doc.extraction_status === 'failed'
+                              ? 'bg-[#fbefed] text-[#8f2e24]'
+                              : !doc.has_selectable_text
+                                ? 'bg-[#faf0df] text-[#84531d]'
+                                : 'bg-[#e8f1e7] text-[#355c37]'
+                          }`}
+                        >
+                          {doc.extraction_status === 'failed'
+                            ? 'Extraction failed'
+                            : !doc.has_selectable_text
+                              ? 'Image-only · Needs OCR'
+                              : `${doc.text_page_count ?? doc.page_count}/${doc.page_count} text pages`}
+                        </span>
+                        {doc.extractor_version && (
+                          <span className="rounded-full bg-[#efece3] px-2 py-0.5 text-[#6d7064]">
+                            v{doc.extractor_version}
+                          </span>
+                        )}
+                      </div>
+
                       {doc.lessons.length > 0 ? (
                         <div className="mt-4 space-y-1.5 border-t border-[#ede8dc] pt-3">
                           <span className="block font-mono text-[10px] tracking-[0.08em] text-[#436b4f] uppercase">
