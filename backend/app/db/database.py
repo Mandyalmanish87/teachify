@@ -72,6 +72,36 @@ CREATE TABLE IF NOT EXISTS lesson_topics (
     payload_json TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS lesson_generation_jobs (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    request_signature TEXT NOT NULL,
+    status TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    message TEXT NOT NULL,
+    context_strategy TEXT NOT NULL DEFAULT '',
+    pages_used_json TEXT NOT NULL DEFAULT '[]',
+    context_truncated INTEGER NOT NULL DEFAULT 0,
+    selected_section_id TEXT,
+    outline_json TEXT,
+    completed_topics_json TEXT NOT NULL DEFAULT '[]',
+    total_topics INTEGER NOT NULL DEFAULT 0,
+    completed_topics INTEGER NOT NULL DEFAULT 0,
+    current_topic_title TEXT NOT NULL DEFAULT '',
+    active_model TEXT NOT NULL DEFAULT '',
+    total_input_tokens INTEGER NOT NULL DEFAULT 0,
+    total_output_tokens INTEGER NOT NULL DEFAULT 0,
+    total_latency_ms INTEGER NOT NULL DEFAULT 0,
+    fallback_used INTEGER NOT NULL DEFAULT 0,
+    resumed_from_partial INTEGER NOT NULL DEFAULT 0,
+    error_code TEXT NOT NULL DEFAULT '',
+    error_detail TEXT NOT NULL DEFAULT '',
+    lesson_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(document_id, request_signature)
+);
+
 CREATE INDEX IF NOT EXISTS idx_document_pages_doc_page
     ON document_pages(document_id, page_number);
 
@@ -83,6 +113,9 @@ CREATE INDEX IF NOT EXISTS idx_lesson_plans_doc_created
 
 CREATE INDEX IF NOT EXISTS idx_lesson_topics_plan_order
     ON lesson_topics(lesson_plan_id, order_index);
+
+CREATE INDEX IF NOT EXISTS idx_lesson_jobs_doc_updated
+    ON lesson_generation_jobs(document_id, updated_at DESC);
 """
 
 

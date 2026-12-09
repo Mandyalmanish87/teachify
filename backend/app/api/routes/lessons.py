@@ -1,10 +1,11 @@
-"""Lesson planning generation and retrieval endpoints."""
+"""Lesson planning generation, status polling, and retrieval endpoints."""
 
 from fastapi import APIRouter, Depends, Response, status
 
 from app.api.dependencies import get_lesson_planner_service
 from app.models.lesson import (
     LessonGenerateRequest,
+    LessonGenerationStatus,
     LessonPlan,
     LessonSummary,
 )
@@ -43,3 +44,12 @@ def list_document_lessons(
 ) -> list[LessonSummary]:
     """List persisted AI lesson plans generated for a specific document."""
     return service.list_lessons_for_document(document_id)
+
+
+@router.get("/documents/{document_id}/lesson-status", response_model=LessonGenerationStatus)
+def get_document_lesson_status(
+    document_id: str,
+    service: LessonPlannerService = Depends(get_lesson_planner_service),
+) -> LessonGenerationStatus:
+    """Inspect real SQLite stage and partial-recovery progress for lesson generation."""
+    return service.get_generation_status(document_id)

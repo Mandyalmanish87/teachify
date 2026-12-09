@@ -73,6 +73,19 @@ class DocumentContext:
         return [page.page_number for page in self.pages_included]
 
 
+@dataclass(frozen=True)
+class TopicContext:
+    """Compact page-scoped context used in Stage 2 topic expansion."""
+
+    document: DocumentDetail
+    pages_included: list[ContextPageSlice]
+    rendered_context: str
+
+    @property
+    def page_numbers(self) -> list[int]:
+        return [page.page_number for page in self.pages_included]
+
+
 def _extract_keywords(query_text: str) -> set[str]:
     tokens = {tok.lower() for tok in _TOKEN_RE.findall(query_text)}
     return {tok for tok in tokens if tok not in _STOPWORDS}
@@ -191,6 +204,93 @@ class DocumentContextBuilder:
             strategy=strategy,
             truncated=truncated,
             rendered_context=rendered,
+        )
+
+    def build_topic_context(
+        self,
+        *,
+        document: DocumentDetail,
+        target_pages: list[int],
+        target_section_ids: list[str],
+        fallback_pages: list[int],
+        max_chars: int = 9000,
+        max_pages: int = 4,
+    ) -> TopicContext:
+        """Build a tight page-scoped context for expanding a single outline topic in Stage 2."""
+        non_empty_by_num = {
+            page.page_number: page
+            for page in document.pages
+            if page.char_count > 0 and page.text.strip()
+        }
+
+        requested_nums: list[int] = []
+        for p in target_pages:
+            if p in non_empty_by_num and p not in requested_nums:
+                requested_nums.append(p)
+
+        # If outline listed section IDs whose interior pages hold extra context, include up to budget.
+        sections_by_id = {sec.id: sec for sec in document.sections}
+        for sec_id in target_section_ids:
+            sec = sections_by_id.get(sec_id)
+            if sec is None:
+                continue
+            for p in range(sec.page_start, sec.page_end + 1):
+                if len(requested_nums) >= max_pages:
+                    break
+                if p in non_empty_by_num and p not in requested_nums:
+                    requested_nums.append(p)
+
+        if not requested_nums:
+            for p in fallback_pages:
+                if p in non_empty_by_num and p not in requested_nums:
+                    requested_nums.append(p)
+
+        candidate_pages = [non_empty_by_num[p] for p in requested_nums if p in non_empty_by_num]
+        slices, _ = _pack_pages(candidate_pages, max_chars=max_chars, max_pages=max_pages)
+
+        included_nums = {s.page_number for s in slices}
+        relevant_sections = [
+            sec
+            for sec in document.sections
+            if sec.id in target_section_ids
+            or any(sec.page_start <= p <= sec.page_end for p in included_nums)
+        ]
+
+        lines: list[str] = [
+            f"DOCUMENT_ID: {document.document_id}",
+            f"TITLE: {document.metadata.title or document.filename}",
+            f"TOTAL_PAGES: {document.page_count}",
+            "",
+            "RELEVANT_DOCUMENT_SECTIONS:",
+        ]
+        if relevant_sections:
+            for sec in relevant_sections:
+                lines.append(
+                    f"- section_id={sec.id} | level={sec.level} | pages={sec.page_start}-{sec.page_end} | title={sec.title}"
+                )
+        else:
+            lines.append("- (No embedded sections cover these pages; omit section_id or set null.)")
+
+        lines.append("")
+        lines.append("AVAILABLE_SOURCE_PAGES_FOR_CITATION:")
+        lines.append(", ".join(str(s.page_number) for s in slices))
+        lines.append("")
+        lines.append("TOPIC_SOURCE_PAGE_CONTENT:")
+        for page in slices:
+            matching_sections = [
+                sec.id
+                for sec in document.sections
+                if sec.page_start <= page.page_number <= sec.page_end
+            ]
+            sec_tag = ",".join(matching_sections) if matching_sections else "none"
+            lines.append(f"--- [PAGE {page.page_number} | sections={sec_tag}] ---")
+            lines.append(page.text)
+            lines.append("")
+
+        return TopicContext(
+            document=document,
+            pages_included=slices,
+            rendered_context="\n".join(lines).strip(),
         )
 
     def _select_pages(

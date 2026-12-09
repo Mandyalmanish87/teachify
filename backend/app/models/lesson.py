@@ -14,16 +14,20 @@ _UNSAFE_MARKUP_RE = re.compile(
 )
 
 
-def _assert_safe_text(value: str, field_name: str) -> str:
+def assert_safe_text(value: str, field_name: str) -> str:
     if _UNSAFE_MARKUP_RE.search(value):
         raise ValueError(f"Field '{field_name}' contains disallowed HTML or script content.")
     return value
 
 
-def _assert_safe_strings(values: list[str], field_name: str) -> list[str]:
+def assert_safe_strings(values: list[str], field_name: str) -> list[str]:
     for item in values:
-        _assert_safe_text(item, field_name)
+        assert_safe_text(item, field_name)
     return values
+
+
+_assert_safe_text = assert_safe_text
+_assert_safe_strings = assert_safe_strings
 
 
 class SourceReference(BaseModel):
@@ -232,6 +236,8 @@ class GenerationMetadata(BaseModel):
     input_tokens: int | None = None
     output_tokens: int | None = None
     reused_cached: bool = False
+    fallback_used: bool = False
+    staged_generation: bool = True
 
 
 class LessonSummary(BaseModel):
@@ -290,47 +296,79 @@ class LessonPlan(BaseModel):
         return self
 
 
+class LessonGenerationStatus(BaseModel):
+    """Real-time SQLite-backed status of an in-flight, partial, or completed lesson job."""
+
+    job_id: str | None = None
+    document_id: str
+    status: Literal["idle", "running", "partial_failed", "completed", "failed"]
+    stage: Literal[
+        "idle",
+        "building_context",
+        "generating_outline",
+        "generating_topics",
+        "validating_citations",
+        "saving",
+        "completed",
+        "failed",
+    ]
+    message: str
+    total_topics: int = Field(default=0, ge=0)
+    completed_topics: int = Field(default=0, ge=0)
+    current_topic_title: str = ""
+    active_model: str = ""
+    resumed_from_partial: bool = False
+    error_code: str = ""
+    error_detail: str = ""
+    lesson_id: str | None = None
+    updated_at: str = ""
+
+
+def collect_topic_source_refs(topic: LessonTopic, prefix: str = "topic") -> list[tuple[str, SourceReference]]:
+    """Collect every SourceReference inside a single LessonTopic."""
+    refs: list[tuple[str, SourceReference]] = [
+        (f"{prefix}.source_refs[{idx}]", ref) for idx, ref in enumerate(topic.source_refs)
+    ]
+    for o_idx, obj in enumerate(topic.learning_objectives):
+        for idx, ref in enumerate(obj.source_refs):
+            refs.append((f"{prefix}.learning_objectives[{o_idx}].source_refs[{idx}]", ref))
+    for c_idx, concept in enumerate(topic.key_concepts):
+        for idx, ref in enumerate(concept.source_refs):
+            refs.append((f"{prefix}.key_concepts[{c_idx}].source_refs[{idx}]", ref))
+    for e_idx, eq in enumerate(topic.equations):
+        for idx, ref in enumerate(eq.source_refs):
+            refs.append((f"{prefix}.equations[{e_idx}].source_refs[{idx}]", ref))
+    for v_idx, vis in enumerate(topic.visual_suggestions):
+        for idx, ref in enumerate(vis.source_refs):
+            refs.append((f"{prefix}.visual_suggestions[{v_idx}].source_refs[{idx}]", ref))
+    for ex_idx, ex in enumerate(topic.examples):
+        for idx, ref in enumerate(ex.source_refs):
+            refs.append((f"{prefix}.examples[{ex_idx}].source_refs[{idx}]", ref))
+    for q_idx, q in enumerate(topic.quiz_questions):
+        for idx, ref in enumerate(q.source_refs):
+            refs.append((f"{prefix}.quiz_questions[{q_idx}].source_refs[{idx}]", ref))
+    return refs
+
+
 def collect_all_source_refs(plan: LessonPlan) -> list[tuple[str, SourceReference]]:
     """Collect every SourceReference across a LessonPlan with its path label for auditing."""
     refs: list[tuple[str, SourceReference]] = [
         (f"lesson.source_refs[{idx}]", ref) for idx, ref in enumerate(plan.source_refs)
     ]
     for t_idx, topic in enumerate(plan.topics):
-        prefix = f"topics[{t_idx}]"
-        for idx, ref in enumerate(topic.source_refs):
-            refs.append((f"{prefix}.source_refs[{idx}]", ref))
-        for o_idx, obj in enumerate(topic.learning_objectives):
-            for idx, ref in enumerate(obj.source_refs):
-                refs.append((f"{prefix}.learning_objectives[{o_idx}].source_refs[{idx}]", ref))
-        for c_idx, concept in enumerate(topic.key_concepts):
-            for idx, ref in enumerate(concept.source_refs):
-                refs.append((f"{prefix}.key_concepts[{c_idx}].source_refs[{idx}]", ref))
-        for e_idx, eq in enumerate(topic.equations):
-            for idx, ref in enumerate(eq.source_refs):
-                refs.append((f"{prefix}.equations[{e_idx}].source_refs[{idx}]", ref))
-        for v_idx, vis in enumerate(topic.visual_suggestions):
-            for idx, ref in enumerate(vis.source_refs):
-                refs.append((f"{prefix}.visual_suggestions[{v_idx}].source_refs[{idx}]", ref))
-        for ex_idx, ex in enumerate(topic.examples):
-            for idx, ref in enumerate(ex.source_refs):
-                refs.append((f"{prefix}.examples[{ex_idx}].source_refs[{idx}]", ref))
-        for q_idx, q in enumerate(topic.quiz_questions):
-            for idx, ref in enumerate(q.source_refs):
-                refs.append((f"{prefix}.quiz_questions[{q_idx}].source_refs[{idx}]", ref))
+        refs.extend(collect_topic_source_refs(topic, prefix=f"topics[{t_idx}]"))
     return refs
 
 
-def validate_lesson_source_references(plan: LessonPlan, document: DocumentDetail) -> None:
-    """Verify every SourceReference points to an existing text page and valid section in the PDF."""
-    if plan.document_id != document.document_id:
-        raise AIInvalidResponseError(
-            f"Lesson document_id '{plan.document_id}' does not match '{document.document_id}'."
-        )
-
+def validate_source_ref_items(
+    refs: list[tuple[str, SourceReference]],
+    document: DocumentDetail,
+) -> None:
+    """Verify a list of labeled SourceReferences against the stored DocumentDetail."""
     valid_pages = {page.page_number for page in document.pages if page.char_count > 0}
     sections_by_id = {section.id: section for section in document.sections}
 
-    for ref_path, ref in collect_all_source_refs(plan):
+    for ref_path, ref in refs:
         if ref.document_id != document.document_id:
             raise AIInvalidResponseError(
                 f"Citation at {ref_path} referenced unexpected document_id '{ref.document_id}'."
@@ -355,3 +393,25 @@ def validate_lesson_source_references(plan: LessonPlan, document: DocumentDetail
                     f"Citation at {ref_path} pairs page {ref.page_number} with section "
                     f"'{section.title}' (pages {section.page_start}-{section.page_end})."
                 )
+
+
+def validate_topic_source_references(
+    topic: LessonTopic,
+    document: DocumentDetail,
+    *,
+    topic_index: int = 0,
+) -> None:
+    """Validate all citations inside a single LessonTopic immediately after generation."""
+    validate_source_ref_items(
+        collect_topic_source_refs(topic, prefix=f"topics[{topic_index}]"),
+        document,
+    )
+
+
+def validate_lesson_source_references(plan: LessonPlan, document: DocumentDetail) -> None:
+    """Verify every SourceReference points to an existing text page and valid section in the PDF."""
+    if plan.document_id != document.document_id:
+        raise AIInvalidResponseError(
+            f"Lesson document_id '{plan.document_id}' does not match '{document.document_id}'."
+        )
+    validate_source_ref_items(collect_all_source_refs(plan), document)
