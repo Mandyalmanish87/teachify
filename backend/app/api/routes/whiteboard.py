@@ -27,6 +27,15 @@ async def explain_with_whiteboard_scene(
     return await service.generate_scene(payload)
 
 
+@router.post("/visuals/generate", response_model=WhiteboardSceneSequence)
+async def generate_domain_visual_scene(
+    payload: WhiteboardGenerateRequest,
+    service: WhiteboardService = Depends(get_whiteboard_service),
+) -> WhiteboardSceneSequence:
+    """Generate a validated Day 12 domain visual scene (math plot, circuit schematic, flowchart, concept map)."""
+    return await service.generate_scene(payload)
+
+
 @router.get(
     "/documents/{document_id}/whiteboard",
     response_model=list[WhiteboardSceneSequence],

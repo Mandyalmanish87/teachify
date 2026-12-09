@@ -1,4 +1,5 @@
 import { API_BASE, parseJsonOrThrow } from './client'
+import type { VisualComponentType } from '../types/visuals'
 import type { WhiteboardSceneSequence } from '../types/whiteboard'
 
 export async function generateWhiteboardScene(
@@ -8,6 +9,7 @@ export async function generateWhiteboardScene(
     lesson_id?: string | null
     topic_id?: string | null
     focus_prompt?: string
+    visual_type?: VisualComponentType | 'auto' | null
     force_regenerate?: boolean
   },
   options?: { signal?: AbortSignal },

@@ -1,5 +1,7 @@
+import type { VisualComponentSpec } from '../../types/visuals'
 import type {
   EquationObject,
+  VisualComponentObject,
   WhiteboardCheckpoint,
   WhiteboardContextSnapshot,
   WhiteboardFrameScene,
@@ -27,6 +29,7 @@ const SUPPORTED_OBJECT_TYPES = new Set([
   'highlight',
   'group',
   'annotation',
+  'visual_component',
 ])
 
 const SUPPORTED_EVENT_TYPES = new Set([
@@ -154,6 +157,23 @@ export function validateWhiteboardObject(obj: WhiteboardObject, skipGroupChildre
         if ('label' in child) assertSafeText(child.label, child.id)
       }
       break
+    case 'visual_component': {
+      const vc = obj as VisualComponentObject
+      if (!vc.visual || typeof vc.visual !== 'object') {
+        throw new Error(`VisualComponent '${obj.id}' is missing visual specification.`)
+      }
+      const vx = vc.visual.x ?? 12
+      const vy = vc.visual.y ?? 10
+      const vw = vc.visual.width ?? 760
+      const vh = vc.visual.height ?? 420
+      checkCoordX(vx, `${obj.id}.x`)
+      checkCoordY(vy, `${obj.id}.y`)
+      checkCoordX(vx + vw, `${obj.id}.x+width`)
+      checkCoordY(vy + vh, `${obj.id}.y+height`)
+      assertSafeText(vc.visual.title, `${obj.id}.title`)
+      assertSafeText(vc.visual.description, `${obj.id}.description`)
+      break
+    }
   }
 }
 
@@ -343,6 +363,34 @@ export function validateSceneSequence(scene: WhiteboardSceneSequence): string | 
   return full.validationError
 }
 
+function summarizeVisualDetails(spec: VisualComponentSpec): string[] {
+  const details: string[] = []
+  const p = spec.payload
+  if (p.kind === 'math_plot') {
+    details.push(`Plot axes: ${p.x_label} [${p.x_range[0]}..${p.x_range[1]}] vs ${p.y_label} [${p.y_range[0]}..${p.y_range[1]}]`)
+    for (const s of p.series.slice(0, 3)) {
+      details.push(`Series '${s.label}': ${s.expression || s.latex || `${s.points?.length ?? 0} points`}`)
+    }
+    if (p.data_provenance_note) details.push(p.data_provenance_note.slice(0, 140))
+  } else if (p.kind === 'circuit_diagram') {
+    details.push(`Components (${p.components.length}): ${p.components.slice(0, 6).map((c) => `${c.label}[${c.component_type}]`).join(', ')}`)
+    const groundNode = p.nodes.find((n) => n.is_reference_ground || n.label?.toLowerCase().includes('gnd'))
+    if (groundNode) details.push(`Ground reference node: ${groundNode.id} (${groundNode.label || 'GND'})`)
+    const curWires = p.wires.filter((w) => w.current_arrow || w.current_label)
+    if (curWires.length) details.push(`Current arrows: ${curWires.map((w) => `${w.current_label || w.id} (${w.from_node_id}->${w.to_node_id})`).join(', ')}`)
+    if (p.schematic_note) details.push(p.schematic_note.slice(0, 140))
+  } else if (p.kind === 'flowchart' || p.kind === 'process_diagram') {
+    details.push(`Steps: ${p.nodes.slice(0, 6).map((n) => n.label).join(' -> ')}`)
+  } else if (p.kind === 'concept_map') {
+    details.push(`Concepts: ${p.nodes.slice(0, 6).map((n) => n.label).join(', ')}`)
+  } else if (p.kind === 'comparison_diagram') {
+    details.push(`Compared groups: ${p.columns.map((c) => c.title).join(' vs ')}`)
+  } else if (p.kind === 'labelled_illustration') {
+    details.push(`Structure: ${p.base_structure_title}; Callouts: ${p.callouts.slice(0, 6).map((c) => c.part_name).join(', ')}`)
+  }
+  return details.slice(0, 8)
+}
+
 export function buildWhiteboardContextSnapshot(params: {
   sceneTitle: string
   stepNumber: number
@@ -350,6 +398,7 @@ export function buildWhiteboardContextSnapshot(params: {
   stepTitle: string
   stepExplanation: string
   state: ReconstructedSceneState
+  activeRichVisual?: VisualComponentSpec | null
 }): WhiteboardContextSnapshot {
   const visible_objects: WhiteboardVisibleObjectSummary[] = params.state.objects
     .slice(0, 25)
@@ -359,6 +408,7 @@ export function buildWhiteboardContextSnapshot(params: {
       if ('label' in obj && obj.label) label = obj.label
       else if ('text' in obj && obj.text) label = obj.text
       else if (obj.type === 'group' && obj.title) label = obj.title
+      else if (obj.type === 'visual_component' && obj.visual?.title) label = obj.visual.title
 
       if (obj.type === 'equation') {
         role_hint = obj.latex
@@ -368,6 +418,8 @@ export function buildWhiteboardContextSnapshot(params: {
         role_hint = `highlights ${obj.target_id}`
       } else if (obj.type === 'annotation' && obj.target_id) {
         role_hint = `annotates ${obj.target_id}`
+      } else if (obj.type === 'visual_component' && obj.visual) {
+        role_hint = `${obj.visual.visual_type}: ${obj.visual.accessible_description}`
       }
       return {
         id: obj.id,
@@ -376,6 +428,9 @@ export function buildWhiteboardContextSnapshot(params: {
         role_hint: role_hint.slice(0, 140),
       }
     })
+
+  const inlineVisual = params.state.objects.find((o) => o.type === 'visual_component')
+  const focusVisual = params.activeRichVisual ?? (inlineVisual?.type === 'visual_component' ? inlineVisual.visual : null)
 
   return {
     scene_title: params.sceneTitle.slice(0, 160),
@@ -389,5 +444,9 @@ export function buildWhiteboardContextSnapshot(params: {
     previous_equations: params.state.previousEquations
       .map((eq) => `${eq.label || 'Equation'}: ${eq.latex}`)
       .slice(0, 10),
+    visual_type: focusVisual ? focusVisual.visual_type : 'whiteboard',
+    active_component_title: focusVisual ? focusVisual.title.slice(0, 160) : '',
+    grounding_mode: focusVisual ? focusVisual.grounding_mode ?? 'source_derived' : 'source_derived',
+    visual_details: focusVisual ? summarizeVisualDetails(focusVisual) : [],
   }
 }

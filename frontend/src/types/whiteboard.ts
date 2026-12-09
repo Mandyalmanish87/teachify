@@ -1,4 +1,5 @@
 import type { SourceReference } from './lesson'
+import type { VisualComponentSpec } from './visuals'
 
 export type WhiteboardObjectType =
   | 'text'
@@ -14,6 +15,7 @@ export type WhiteboardObjectType =
   | 'highlight'
   | 'group'
   | 'annotation'
+  | 'visual_component'
 
 export type WhiteboardEventType =
   | 'add_object'
@@ -178,6 +180,11 @@ export interface GroupObject extends BaseWhiteboardObject {
   children: WhiteboardObject[]
 }
 
+export interface VisualComponentObject extends BaseWhiteboardObject {
+  type: 'visual_component'
+  visual: VisualComponentSpec
+}
+
 export type WhiteboardObject =
   | TextObject
   | EquationObject
@@ -192,6 +199,7 @@ export type WhiteboardObject =
   | HighlightObject
   | AnnotationObject
   | GroupObject
+  | VisualComponentObject
 
 export interface WhiteboardObjectPatch {
   x?: number | null
@@ -251,6 +259,7 @@ export interface WhiteboardSceneSequence {
   model: string
   scene_version: string
   reused_cached: boolean
+  rich_visuals?: VisualComponentSpec[]
 }
 
 export interface WhiteboardVisibleObjectSummary {
@@ -270,6 +279,10 @@ export interface WhiteboardContextSnapshot {
   highlighted_ids: string[]
   equations: string[]
   previous_equations: string[]
+  visual_type?: string
+  active_component_title?: string
+  grounding_mode?: string
+  visual_details?: string[]
 }
 
 export type StudentAnnotationTool = 'none' | 'pen' | 'note' | 'highlight_region'

@@ -178,13 +178,20 @@ def _format_whiteboard_note(wb: WhiteboardContextSnapshot | None) -> str:
     lines = [
         f"ACTIVE_WHITEBOARD_STEP ({wb.step_number}/{wb.total_steps}): {wb.step_title or wb.scene_title}"
     ]
+    if wb.visual_type and wb.visual_type != "whiteboard":
+        lines.append(
+            f"VISUAL_LENS ({wb.visual_type}, grounding={wb.grounding_mode}): {wb.active_component_title or wb.scene_title}"
+        )
     if wb.step_explanation:
         lines.append(f"Step Summary: {wb.step_explanation[:260]}")
+    if wb.visual_details:
+        details = "; ".join(wb.visual_details[:8])
+        lines.append(f"Active Visual Structure: {details[:420]}")
     if wb.visible_objects:
         objs = "; ".join(
             f"{o.id} ({o.type}: {o.label or o.role_hint})"
             for o in wb.visible_objects[:15]
-            if (o.label or o.role_hint or o.type in {"arrow", "equation", "highlight"})
+            if (o.label or o.role_hint or o.type in {"arrow", "equation", "highlight", "visual_component"})
         )
         if objs:
             lines.append(f"Visible Board Objects: {objs[:420]}")

@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Union
 from pydantic import BaseModel, Field, model_validator
 
 from app.models.lesson import SourceReference, assert_safe_latex, assert_safe_text
+from app.models.visuals import VisualComponentSpec, VisualComponentType
 
 CURRENT_WHITEBOARD_SCENE_VERSION = "1.0"
 
@@ -520,6 +521,13 @@ class GroupObject(_BaseWhiteboardObject):
         return self
 
 
+class VisualComponentObject(_BaseWhiteboardObject):
+    """Structured Day 12 visual widget (plot, circuit schematic, flowchart, concept map) inside scene."""
+
+    type: Literal["visual_component"] = "visual_component"
+    visual: VisualComponentSpec
+
+
 WhiteboardObject = Annotated[
     Union[
         TextObject,
@@ -535,6 +543,7 @@ WhiteboardObject = Annotated[
         HighlightObject,
         GroupObject,
         AnnotationObject,
+        VisualComponentObject,
     ],
     Field(discriminator="type"),
 ]
@@ -685,6 +694,7 @@ class WhiteboardSceneSequence(BaseModel):
     model: str = "grounded-scene-v1"
     scene_version: str = CURRENT_WHITEBOARD_SCENE_VERSION
     reused_cached: bool = False
+    rich_visuals: list[VisualComponentSpec] = Field(default_factory=list, max_length=6)
 
     @model_validator(mode="after")
     def validate_event_sequence(self) -> "WhiteboardSceneSequence":
@@ -751,7 +761,7 @@ class WhiteboardVisibleObjectSummary(BaseModel):
 
 
 class WhiteboardContextSnapshot(BaseModel):
-    """Active whiteboard state enabling tutor awareness of current arrows, shapes, and equations."""
+    """Active whiteboard state enabling tutor awareness of current arrows, shapes, equations, and Day 12 visuals."""
 
     scene_title: str = Field(default="", max_length=160)
     step_number: int = Field(default=1, ge=1, le=MAX_FRAMES_PER_SCENE)
@@ -762,6 +772,10 @@ class WhiteboardContextSnapshot(BaseModel):
     highlighted_ids: list[str] = Field(default_factory=list, max_length=12)
     equations: list[str] = Field(default_factory=list, max_length=12)
     previous_equations: list[str] = Field(default_factory=list, max_length=12)
+    visual_type: str = Field(default="whiteboard", max_length=60)
+    active_component_title: str = Field(default="", max_length=160)
+    grounding_mode: str = Field(default="source_derived", max_length=40)
+    visual_details: list[str] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode="after")
     def validate_safety(self) -> "WhiteboardContextSnapshot":
@@ -771,6 +785,10 @@ class WhiteboardContextSnapshot(BaseModel):
             assert_safe_text(self.step_title, "whiteboard.step_title")
         if self.step_explanation:
             assert_safe_text(self.step_explanation, "whiteboard.step_explanation")
+        if self.active_component_title:
+            assert_safe_text(self.active_component_title, "whiteboard.active_component_title")
+        for detail in self.visual_details:
+            assert_safe_text(detail, "whiteboard.visual_details")
         return self
 
 
@@ -782,6 +800,7 @@ class WhiteboardGenerateRequest(BaseModel):
     lesson_id: str | None = None
     topic_id: str | None = None
     focus_prompt: str = Field(default="", max_length=400)
+    visual_type: VisualComponentType | Literal["auto"] | None = None
     force_regenerate: bool = False
 
     @model_validator(mode="after")

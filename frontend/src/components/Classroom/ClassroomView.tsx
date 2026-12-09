@@ -141,6 +141,7 @@ export function ClassroomView({
   const [whiteboardScene, setWhiteboardScene] = useState<WhiteboardSceneSequence | null>(null)
   const [whiteboardLoading, setWhiteboardLoading] = useState(false)
   const [whiteboardError, setWhiteboardError] = useState('')
+  const [activeRichVisualId, setActiveRichVisualId] = useState<string | null>(null)
 
   const activeTopicIndex = useMemo(() => {
     if (!activeLesson || activeLesson.topics.length === 0) return 0
@@ -203,6 +204,14 @@ export function ClassroomView({
   const currentClampedIndex = Math.min(stepIndex, Math.max(frames.length - 1, 0))
   const currentFrame = frames[currentClampedIndex] ?? null
 
+  const activeRichVisual = useMemo(
+    () =>
+      activeRichVisualId
+        ? whiteboardScene?.rich_visuals?.find((rv) => rv.id === activeRichVisualId) ?? null
+        : null,
+    [activeRichVisualId, whiteboardScene],
+  )
+
   const whiteboardContext = useMemo(() => {
     if (!activeTopic || frames.length === 0 || sceneFrames.length === 0) return null
     const reconstructed = reconstructSceneAtStep(sceneFrames, currentClampedIndex)
@@ -216,12 +225,14 @@ export function ClassroomView({
           ? currentFrame.explanation
           : currentFrame?.sceneFrame?.explanation ?? activeTopic.summary,
       state: reconstructed,
+      activeRichVisual,
     })
-  }, [activeTopic, whiteboardScene, frames.length, sceneFrames, currentClampedIndex, currentFrame])
+  }, [activeTopic, whiteboardScene, frames.length, sceneFrames, currentClampedIndex, currentFrame, activeRichVisual])
 
   useEffect(() => {
     setStepIndex(0)
     setIsPlaying(false)
+    setActiveRichVisualId(null)
   }, [activeTopic?.id, activeLesson?.lesson_id, whiteboardScene?.id])
 
   useEffect(() => {
@@ -482,6 +493,8 @@ export function ClassroomView({
               }}
               onInspectPage={onInspectPage}
               onRegenerateScene={() => void handleRegenerateWhiteboardScene()}
+              activeRichVisualId={activeRichVisualId}
+              onSelectRichVisual={setActiveRichVisualId}
             />
 
             <TutorPanel

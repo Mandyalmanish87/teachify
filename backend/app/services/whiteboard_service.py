@@ -48,6 +48,11 @@ from app.models.whiteboard import (
 )
 from app.providers.base import AIProvider
 from app.services.document_context import DocumentContextBuilder, normalize_for_search
+from app.services.visual_builders import (
+    build_bjt_voltage_divider_rich_visuals,
+    build_deterministic_math_plot_fallback,
+    generate_rich_visual_scene,
+)
 
 
 class _DraftSimpleEvent(BaseModel):
@@ -625,6 +630,12 @@ def _build_bjt_voltage_divider_scene(
         ],
     )
 
+    rich_visuals = build_bjt_voltage_divider_rich_visuals(
+        document_id=document.document_id,
+        refs_p5=refs_p5,
+        refs_p17=refs_p17,
+    )
+
     return WhiteboardSceneSequence(
         id=scene_id,
         document_id=document.document_id,
@@ -639,6 +650,7 @@ def _build_bjt_voltage_divider_scene(
         provider="grounded-schematic",
         model="bjt-voltage-divider-v1",
         scene_version=CURRENT_WHITEBOARD_SCENE_VERSION,
+        rich_visuals=rich_visuals,
     )
 
 
@@ -978,8 +990,28 @@ class WhiteboardService:
                 lesson_id=request.lesson_id,
                 topic_id=request.topic_id,
                 focus_prompt=request.focus_prompt,
+                visual_type=request.visual_type,
             )
             if cached is not None:
+                if cached.model == "bjt-voltage-divider-v1" and not cached.rich_visuals:
+                    ev_units, _ = self.evidence_repository.ensure_indexed(doc)
+                    rp5, _ = _pick_grounded_refs(document_id=doc.document_id, target_pages=[5, 6], evidence_units=ev_units, limit=2)
+                    rp17, _ = _pick_grounded_refs(document_id=doc.document_id, target_pages=[17, 18, 7], evidence_units=ev_units, limit=2)
+                    enriched = cached.model_copy(
+                        update={
+                            "rich_visuals": build_bjt_voltage_divider_rich_visuals(
+                                document_id=doc.document_id,
+                                refs_p5=rp5,
+                                refs_p17=rp17,
+                            )
+                        }
+                    )
+                    self.whiteboard_repository.save_scene(
+                        enriched,
+                        focus_prompt=request.focus_prompt,
+                        visual_type=request.visual_type,
+                    )
+                    return enriched.model_copy(update={"reused_cached": True})
                 return cached
 
         evidence_units, _ = self.evidence_repository.ensure_indexed(doc)
@@ -1057,7 +1089,7 @@ class WhiteboardService:
             for u in evidence_units[:150]
         )
 
-        if is_vdb_circuit and not request.focus_prompt:
+        if is_vdb_circuit and not request.focus_prompt and request.visual_type in (None, "auto"):
             scene = _build_bjt_voltage_divider_scene(
                 scene_id=scene_id,
                 document=doc,
@@ -1069,7 +1101,58 @@ class WhiteboardService:
                 evidence_units=evidence_units,
                 knowledge=knowledge,
             )
-            return self.whiteboard_repository.save_scene(scene, focus_prompt=request.focus_prompt)
+            return self.whiteboard_repository.save_scene(
+                scene, focus_prompt=request.focus_prompt, visual_type=request.visual_type
+            )
+
+        # 1.5 Explicit Day 12 domain visual request (math_plot, circuit_diagram, flowchart, concept_map, comparison_diagram)
+        if request.visual_type is not None and request.visual_type != "auto":
+            refs_fb, _ = _pick_grounded_refs(
+                document_id=request.document_id,
+                target_pages=target_pages or [1],
+                evidence_units=evidence_units,
+                limit=3,
+            )
+            try:
+                ctx = self.context_builder.build_question_context(
+                    document_id=request.document_id,
+                    question=request.focus_prompt.strip() or f"{resolved_title} {topic_summary}".strip() or doc_title,
+                    priority_pages=target_pages,
+                    max_pages=4,
+                    max_evidence_units=8,
+                )
+                rich_scene = await generate_rich_visual_scene(
+                    ai_provider=self.ai_provider,
+                    document=doc,
+                    scene_id=f"{scene_id}_{request.visual_type[:6]}",
+                    curriculum_id=request.curriculum_id,
+                    lesson_id=request.lesson_id,
+                    topic_id=request.topic_id,
+                    title=resolved_title,
+                    subject=resolved_subject,
+                    requested_type=request.visual_type,
+                    ctx=ctx,
+                    evidence_units=evidence_units,
+                    refs_fallback=refs_fb,
+                )
+                return self.whiteboard_repository.save_scene(
+                    rich_scene, focus_prompt=request.focus_prompt, visual_type=request.visual_type
+                )
+            except AIConfigurationError:
+                if request.visual_type == "math_plot":
+                    fb = build_deterministic_math_plot_fallback(
+                        scene_id=f"{scene_id}_plot",
+                        document=doc,
+                        curriculum_id=request.curriculum_id,
+                        lesson_id=request.lesson_id,
+                        topic_id=request.topic_id,
+                        title=resolved_title,
+                        subject=resolved_subject,
+                        refs=refs_fb,
+                    )
+                    return self.whiteboard_repository.save_scene(
+                        fb, focus_prompt=request.focus_prompt, visual_type=request.visual_type
+                    )
 
         # 2. General AI-generated progressive visual scene with 1 corrective validation retry + strict sequence enforcement
         try:

@@ -18,9 +18,12 @@ def compute_whiteboard_scope_key(
     lesson_id: str | None = None,
     topic_id: str | None = None,
     focus_prompt: str = "",
+    visual_type: str | None = None,
 ) -> str:
     """Create a deterministic lookup key for caching whiteboard sequences without duplication."""
     raw = f"{lesson_id or ''}|{topic_id or ''}|{focus_prompt.strip().lower()}"
+    if visual_type and visual_type != "auto":
+        raw = f"{raw}|vt:{visual_type}"
     return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20]
 
 
@@ -37,11 +40,13 @@ class WhiteboardRepository:
         lesson_id: str | None = None,
         topic_id: str | None = None,
         focus_prompt: str = "",
+        visual_type: str | None = None,
     ) -> WhiteboardSceneSequence | None:
         scope_key = compute_whiteboard_scope_key(
             lesson_id=lesson_id,
             topic_id=topic_id,
             focus_prompt=focus_prompt,
+            visual_type=visual_type,
         )
         with get_connection(self.db_path) as conn:
             row = conn.execute(
@@ -79,11 +84,13 @@ class WhiteboardRepository:
         scene: WhiteboardSceneSequence,
         *,
         focus_prompt: str = "",
+        visual_type: str | None = None,
     ) -> WhiteboardSceneSequence:
         scope_key = compute_whiteboard_scope_key(
             lesson_id=scene.lesson_id,
             topic_id=scene.topic_id,
             focus_prompt=focus_prompt,
+            visual_type=visual_type,
         )
         now = _utc_now()
         payload_json = scene.model_dump_json()

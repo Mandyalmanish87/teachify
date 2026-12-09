@@ -22,6 +22,8 @@ import type {
 } from '../../types/knowledge'
 import { MathRenderer } from '../Math/MathRenderer'
 import { RichMathText } from '../Math/RichMathText'
+import { VisualComponentRenderer } from '../Visuals/VisualComponentRenderer'
+import type { VisualComponentSpec } from '../../types/visuals'
 
 interface KnowledgeExplorerProps {
   document: DocumentDetail
@@ -97,6 +99,7 @@ export function KnowledgeExplorer({
 }: KnowledgeExplorerProps) {
   const [expandedChapterIds, setExpandedChapterIds] = useState<Set<string>>(new Set())
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null)
+  const [showConceptMap, setShowConceptMap] = useState(false)
 
   const topicMap = useMemo(() => {
     const map = new Map<string, { chapterTitle: string; topic: KnowledgeTopic }>()
@@ -129,6 +132,82 @@ export function KnowledgeExplorer({
       (edge) => edge.prerequisite_topic_id === activeTopic.id,
     )
   }, [knowledge, activeTopic])
+
+  const conceptMapSpec: VisualComponentSpec | null = useMemo(() => {
+    if (!knowledge) return null
+    const allTopics = knowledge.chapters.flatMap((ch) =>
+      ch.topics.map((t) => ({ chapterTitle: ch.title, chapterId: ch.id, topic: t })),
+    )
+    if (allTopics.length < 2) return null
+
+    // Prioritize selected topic + its neighborhood or top prerequisite-connected topics (<= 14 nodes)
+    const connectedIds = new Set<string>()
+    if (selectedTopicId) connectedIds.add(selectedTopicId)
+    for (const e of knowledge.prerequisites) {
+      if (!selectedTopicId || e.source_topic_id === selectedTopicId || e.prerequisite_topic_id === selectedTopicId) {
+        connectedIds.add(e.source_topic_id)
+        connectedIds.add(e.prerequisite_topic_id)
+      }
+    }
+    for (const item of allTopics) {
+      if (connectedIds.size >= 10) break
+      connectedIds.add(item.topic.id)
+    }
+
+    const picked = allTopics.filter((item) => connectedIds.has(item.topic.id)).slice(0, 12)
+    const pickedIds = new Set(picked.map((p) => p.topic.id))
+    const edges = knowledge.prerequisites
+      .filter((e) => pickedIds.has(e.prerequisite_topic_id) && pickedIds.has(e.source_topic_id))
+      .slice(0, 18)
+      .map((e, idx) => ({
+        id: `kg_edge_${idx}`,
+        from_id: e.prerequisite_topic_id,
+        to_id: e.source_topic_id,
+        label: e.relationship_reason.slice(0, 36),
+        directed: true,
+      }))
+
+    const fallbackEdges =
+      edges.length > 0
+        ? edges
+        : picked.slice(1).map((item, idx) => ({
+            id: `kg_seq_${idx}`,
+            from_id: picked[idx].topic.id,
+            to_id: item.topic.id,
+            label: 'Document sequence',
+            directed: true,
+          }))
+
+    const pages = Array.from(new Set(picked.flatMap((p) => p.topic.source_pages))).slice(0, 8)
+    return {
+      id: `kg_map_${knowledge.overview.document_id.slice(0, 8)}`,
+      visual_type: 'concept_map',
+      title: `${knowledge.overview.subject || 'Document'} Knowledge Concept Map`,
+      description: 'Interactive prerequisite & concept graph derived directly from extracted PDF topics. Click any node to inspect equations and source pages.',
+      grounding_mode: 'source_derived',
+      accessible_description: `Interactive concept map showing ${picked.length} topics from ${knowledge.overview.title}.`,
+      source_refs: pages.map((p) => ({
+        document_id: knowledge.overview.document_id,
+        page_number: p,
+        section_id: null,
+        quote_snippet: '',
+      })),
+      payload: {
+        kind: 'concept_map',
+        layout: 'hierarchical',
+        nodes: picked.map((item) => ({
+          id: item.topic.id,
+          label: item.topic.title.slice(0, 96),
+          group: item.chapterTitle.slice(0, 56),
+          topic_id: item.topic.id,
+          source_pages: item.topic.source_pages.slice(0, 6),
+          equation_latex: item.topic.equations[0]?.latex.slice(0, 220) ?? '',
+          highlighted: item.topic.id === selectedTopicId,
+        })),
+        edges: fallbackEdges,
+      },
+    }
+  }, [knowledge, selectedTopicId])
 
   function toggleChapter(chapterId: string) {
     setExpandedChapterIds((prev) => {
@@ -319,6 +398,38 @@ export function KnowledgeExplorer({
                 </span>
               )}
             </div>
+          </div>
+        )}
+
+        {conceptMapSpec && (
+          <div className="mt-4 border-t border-[#ece7dc] pt-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 font-mono text-[10px] font-semibold tracking-[0.08em] text-[#436b4f] uppercase">
+                <GitBranch className="h-3.5 w-3.5" />
+                <span>Interactive Concept & Prerequisite Graph</span>
+              </span>
+              <button
+                type="button"
+                aria-expanded={showConceptMap}
+                onClick={() => setShowConceptMap((prev) => !prev)}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#d3dfd3] bg-[#eef5ed] px-3 py-1 font-mono text-[11px] text-[#2e5231] hover:bg-[#e1ede0]"
+              >
+                {showConceptMap ? 'Hide Concept Map' : 'Explore Concept Map'}
+              </button>
+            </div>
+            {showConceptMap && (
+              <div className="mt-3">
+                <VisualComponentRenderer
+                  spec={conceptMapSpec}
+                  selectedTopicId={selectedTopicId}
+                  onInspectPage={onInspectPage}
+                  onSelectTopic={(tid) => {
+                    const found = topicMap.get(tid)
+                    if (found) handleSelectTopic(found.topic.chapter_id, found.topic)
+                  }}
+                />
+              </div>
+            )}
           </div>
         )}
       </section>

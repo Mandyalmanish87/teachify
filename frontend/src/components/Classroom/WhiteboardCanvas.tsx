@@ -1,5 +1,6 @@
 import { useRef, useState, type PointerEvent } from 'react'
 import { MathRenderer } from '../Math/MathRenderer'
+import { VisualComponentRenderer } from '../Visuals/VisualComponentRenderer'
 import { CANVAS_HEIGHT, CANVAS_WIDTH, type ReconstructedSceneState } from './whiteboardSceneReducer'
 import type {
   AnnotationObject,
@@ -18,6 +19,7 @@ import type {
   StudentAnnotation,
   StudentAnnotationTool,
   TextObject,
+  VisualComponentObject,
   WhiteboardObject,
 } from '../../types/whiteboard'
 
@@ -475,6 +477,32 @@ function renderObjectSvg(
           className={animateClass}
         >
           {grp.children.map((child) => renderObjectSvg(child, highlightedIds, '', ''))}
+        </g>
+      )
+    }
+
+    case 'visual_component': {
+      const vc = obj as VisualComponentObject
+      const x = vc.visual.x ?? 12
+      const y = vc.visual.y ?? 10
+      const w = vc.visual.width ?? 776
+      const h = vc.visual.height ?? 438
+      return (
+        <g
+          key={vc.id}
+          data-object-id={vc.id}
+          data-object-type="visual_component"
+          opacity={opacity}
+          className={animateClass}
+        >
+          <foreignObject x={x} y={y} width={w} height={h}>
+            <div
+              {...({ xmlns: 'http://www.w3.org/1999/xhtml' } as Record<string, string>)}
+              className="h-full w-full overflow-y-auto"
+            >
+              <VisualComponentRenderer spec={vc.visual} compact />
+            </div>
+          </foreignObject>
         </g>
       )
     }

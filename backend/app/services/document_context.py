@@ -76,6 +76,16 @@ _FOLLOWUP_CUE_TOKENS = frozenset(
         "highlight",
         "circuit",
         "object",
+        "curve",
+        "curves",
+        "graph",
+        "plot",
+        "flowchart",
+        "node",
+        "nodes",
+        "ground",
+        "resistance",
+        "branch",
     }
 )
 

@@ -26,6 +26,8 @@ import {
 } from 'lucide-react'
 import { MathRenderer } from '../Math/MathRenderer'
 import { RichMathText } from '../Math/RichMathText'
+import { VisualComponentRenderer } from '../Visuals/VisualComponentRenderer'
+import type { VisualComponentSpec } from '../../types/visuals'
 import type { DocumentSection } from '../../types/document'
 import type { LessonTopic } from '../../types/lesson'
 import type { CitationInspectionTarget } from '../../types/qa'
@@ -63,6 +65,8 @@ interface TeachingWhiteboardProps {
   onNextTopic: () => void
   onInspectPage: (pageNumber: number, target?: CitationInspectionTarget) => void
   onRegenerateScene?: () => void
+  activeRichVisualId?: string | null
+  onSelectRichVisual?: (visualId: string | null) => void
 }
 
 function getPrefersReducedMotion(): boolean {
@@ -93,6 +97,8 @@ export function TeachingWhiteboard({
   onNextTopic,
   onInspectPage,
   onRegenerateScene,
+  activeRichVisualId = null,
+  onSelectRichVisual,
 }: TeachingWhiteboardProps) {
   const [revealedHints, setRevealedHints] = useState<Record<string, boolean>>({})
   const [revealedAnswers, setRevealedAnswers] = useState<Record<string, boolean>>({})
@@ -359,21 +365,65 @@ export function TeachingWhiteboard({
         </div>
       )}
 
+      {/* Day 12 Visual Lens Selector (when rich visual schematics / plots / flowcharts exist on scene) */}
+      {(backendScene?.rich_visuals?.length ?? 0) > 0 && (
+        <div
+          role="group"
+          aria-label="Teaching visual lenses"
+          className="flex flex-wrap items-center gap-1.5 border-b border-[#ece7dc] bg-[#f8f6f0] px-5 py-2"
+        >
+          <span className="mr-1 font-mono text-[10px] text-[#787c70] uppercase">Visual Mode:</span>
+          <button
+            type="button"
+            onClick={() => onSelectRichVisual?.(null)}
+            className={`cursor-pointer rounded-full border px-2.5 py-0.5 font-mono text-[10px] transition-colors ${
+              !activeRichVisualId
+                ? 'border-[#2d3b31] bg-[#2d3b31] text-[#fcfbf7]'
+                : 'border-[#dcd6c7] bg-white text-[#4d5247] hover:border-[#b85d38]'
+            }`}
+          >
+            Progressive Board
+          </button>
+          {(backendScene?.rich_visuals ?? []).map((rv: VisualComponentSpec) => (
+            <button
+              key={rv.id}
+              type="button"
+              onClick={() => onSelectRichVisual?.(rv.id)}
+              className={`cursor-pointer rounded-full border px-2.5 py-0.5 font-mono text-[10px] transition-colors ${
+                activeRichVisualId === rv.id
+                  ? 'border-[#b85d38] bg-[#b85d38] text-white'
+                  : 'border-[#dcd6c7] bg-white text-[#4d5247] hover:border-[#b85d38]'
+              }`}
+            >
+              {rv.title}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Main dot-grid whiteboard canvas */}
       <div className="whiteboard-surface min-h-[460px] flex-1 space-y-5 p-4 sm:p-6">
-        {sceneFrames.length > 0 && (
-          <WhiteboardCanvas
-            title={currentFrame?.title ?? topic.title}
-            sceneState={sceneState}
-            animate={true}
-            reducedMotion={reducedMotion}
-            activeTool={activeTool}
-            annotations={studentAnnotations}
-            annotationsVisible={annotationsVisible}
-            onAddAnnotation={(ann) =>
-              setStudentAnnotations((prev) => [...prev, ann].slice(-40))
-            }
+        {activeRichVisualId &&
+        backendScene?.rich_visuals?.find((rv) => rv.id === activeRichVisualId) ? (
+          <VisualComponentRenderer
+            spec={backendScene.rich_visuals.find((rv) => rv.id === activeRichVisualId)!}
+            onInspectPage={(pg) => onInspectPage(pg)}
           />
+        ) : (
+          sceneFrames.length > 0 && (
+            <WhiteboardCanvas
+              title={currentFrame?.title ?? topic.title}
+              sceneState={sceneState}
+              animate={true}
+              reducedMotion={reducedMotion}
+              activeTool={activeTool}
+              annotations={studentAnnotations}
+              annotationsVisible={annotationsVisible}
+              onAddAnnotation={(ann) =>
+                setStudentAnnotations((prev) => [...prev, ann].slice(-40))
+              }
+            />
+          )
         )}
 
         {/* Active Step Narrative, Equation Reference & Progressive Frame History */}
