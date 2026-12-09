@@ -142,6 +142,7 @@ ai-learning-studio/
 ### Phase 2 Tables (Implemented)
 - **`lesson_plans`**: `id` (PK), `document_id` (FK → `documents.id` `ON DELETE CASCADE`), `request_signature`, `selected_section_id`, `document_title`, `document_type`, `subject`, `overview`, `teaching_sequence_rationale`, `source_refs_json`, `generation_metadata_json`, `created_at`, `UNIQUE(document_id, request_signature)`
 - **`lesson_topics`**: `id` (PK), `lesson_plan_id` (FK → `lesson_plans.id` `ON DELETE CASCADE`), `order_index`, `title`, `summary`, `supplementary_guidance`, `estimated_minutes`, `payload_json`
+- **`lesson_generation_jobs`**: `id` (PK), `document_id` (FK → `documents.id` `ON DELETE CASCADE`), `request_signature`, `status` (`running | partial_failed | completed | failed`), `stage`, `message`, `outline_json`, `completed_topics_json`, `total_topics`, `completed_topics`, `active_model`, `resumed_from_partial`, `error_code`, `error_detail`, `lesson_id`, `updated_at`
 
 ### Phase 3–6 Tables (Planned)
 - **`teaching_steps`** (`id`, `topic_id` FK, `step_index`, `step_type`, `explanation_md`, `question_prompt`, `expected_concepts_json`, `page_refs_json`, `whiteboard_instructions_json`)
@@ -161,7 +162,7 @@ ai-learning-studio/
 ## 4. Phased Implementation Plan
 
 1. **Phase 1 — Foundation, PDF Upload & Extraction (Implemented)**: Modular FastAPI + SQLite + PyMuPDF text/metadata/heading extraction + React/Tailwind Document Explorer + automated test suite.
-2. **Phase 2 — AI Provider Abstraction & AI Lesson Planner (Implemented)**: Replaceable `AIProvider` + `GeminiProvider` (`google-genai`), bounded `DocumentContextBuilder`, Pydantic `LessonPlan` schemas with citation/markup validation, idempotent SQLite persistence, and Learning Path UI.
+2. **Phase 2 — AI Provider Abstraction & AI Lesson Planner (Implemented)**: Replaceable `AIProvider` + hardened `GeminiProvider` (`google-genai`, jittered backoff + `Retry-After`, capability-clamped `max_output_tokens`, cooldown-aware model fallback), bounded `DocumentContextBuilder` with topic-scoped Stage 2 retrieval, staged outline-to-topic `LessonPlannerService` with SQLite partial checkpoint recovery, Pydantic `LessonPlan` schemas with citation/markup validation, and real-progress Learning Path UI.
 3. **Phase 3 — Interactive Teacher (Planned)**: Stepwise concept explanation, comprehension checks, student answer evaluation, progressive hints, and adaptive explanation state persisted in SQLite.
 4. **Phase 4 — Interactive Whiteboard (Planned)**: Validated whiteboard instruction schema rendered onto `tldraw` canvas alongside `KaTeX` equations, `Plotly` charts, and animated step transitions.
 5. **Phase 5 — Lecture Mode (Planned)**: Script generation, replaceable `TTSProvider` audio synthesis, and synchronized audio-to-whiteboard timeline playback.
