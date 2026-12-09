@@ -15,6 +15,35 @@ from app.db.document_repository import DocumentRepository
 from app.models.document import DocumentDetail, DocumentPage, DocumentSection
 
 _TOKEN_RE = re.compile(r"[a-z0-9]{3,}", re.IGNORECASE)
+_FOLLOWUP_CUE_TOKENS = frozenset(
+    {
+        "it",
+        "its",
+        "this",
+        "that",
+        "they",
+        "them",
+        "those",
+        "these",
+        "step",
+        "steps",
+        "first",
+        "second",
+        "third",
+        "again",
+        "example",
+        "examples",
+        "numerical",
+        "simpler",
+        "simple",
+        "simply",
+        "confused",
+        "clarify",
+        "elaborate",
+        "rephrase",
+        "differently",
+    }
+)
 _STOPWORDS = frozenset(
     {
         "the",
@@ -413,6 +442,7 @@ class DocumentContextBuilder:
         question: str,
         page_constraints: list[int] | None = None,
         conversation_history: Sequence[tuple[str, str]] = (),
+        priority_pages: Sequence[int] = (),
         max_chars: int | None = None,
         max_pages: int | None = None,
     ) -> QuestionContext:
@@ -458,11 +488,24 @@ class DocumentContextBuilder:
         char_budget = max_chars or min(self.default_max_chars, 16000)
         page_budget = max_pages or min(self.default_max_pages, 6)
 
-        history_hint = " ".join(text for role, text in list(conversation_history)[-2:] if role == "user")
-        combined_query = f"{question} {history_hint}".strip()
+        history_hint = " ".join(
+            text for role, text in list(conversation_history)[-4:] if role in {"user", "system"}
+        )
+        question_words = set(re.findall(r"[a-z0-9]+", question.lower()))
         primary_keywords = _extract_keywords(question)
-        keywords = primary_keywords or _extract_keywords(combined_query)
-        phrases = _extract_phrases(question)
+        is_referential_followup = bool(history_hint or priority_pages) and (
+            bool(question_words & _FOLLOWUP_CUE_TOKENS) or len(primary_keywords) <= 1
+        )
+
+        if is_referential_followup:
+            combined_query = f"{question} {history_hint}".strip()
+            keywords = primary_keywords | _extract_keywords(combined_query)
+            phrases = _extract_phrases(combined_query)
+        else:
+            keywords = primary_keywords
+            phrases = _extract_phrases(question)
+
+        priority_page_set = {p for p in priority_pages if 1 <= p <= document.page_count}
 
         sections_by_page: dict[int, list[DocumentSection]] = {}
         for sec in document.sections:
@@ -478,6 +521,8 @@ class DocumentContextBuilder:
                 keywords=keywords,
                 phrases=phrases,
             )
+            if score > 0 and page.page_number in priority_page_set:
+                score += 3.5 if is_referential_followup else 1.5
             if score > 0:
                 matched_keywords_set.update(matched_kws)
                 scored.append((score, -page.page_number, page))

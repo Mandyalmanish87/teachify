@@ -378,6 +378,7 @@ export function ClassroomView({
 
             <TutorPanel
               document={document}
+              curriculumId={curriculum?.id ?? null}
               lesson={activeLesson}
               activeTopic={activeTopic}
               sections={document.sections}

@@ -371,6 +371,43 @@ CREATE INDEX IF NOT EXISTS idx_curriculum_lesson_topics_order
 
 CREATE INDEX IF NOT EXISTS idx_lesson_checkpoints_order
     ON lesson_checkpoints(lesson_id, order_index);
+
+CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    curriculum_id TEXT REFERENCES curricula(id) ON DELETE SET NULL,
+    lesson_id TEXT,
+    topic_id TEXT,
+    title TEXT NOT NULL,
+    teaching_mode TEXT NOT NULL DEFAULT 'step_by_step',
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS conversation_messages (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    sequence_number INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    teaching_mode TEXT NOT NULL DEFAULT 'step_by_step',
+    structured_response_json TEXT,
+    citations_json TEXT NOT NULL DEFAULT '[]',
+    client_request_id TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE(conversation_id, sequence_number)
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_conv_messages_client_req
+    ON conversation_messages(conversation_id, client_request_id)
+    WHERE client_request_id IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_conversations_doc_updated
+    ON conversations(document_id, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_conv_messages_seq
+    ON conversation_messages(conversation_id, sequence_number ASC);
 """
 
 

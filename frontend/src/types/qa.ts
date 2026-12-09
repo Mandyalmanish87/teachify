@@ -39,12 +39,14 @@ export interface RetrievalDiagnostics {
 }
 
 export type GroundingStatus = 'grounded' | 'partially_grounded' | 'insufficient_source'
+export type TeachingMode = 'explain_simply' | 'step_by_step' | 'deep_dive' | 'exam_prep'
 
 export interface GroundedAnswerRequest {
   document_id: string
   question: string
   lesson_id?: string | null
   topic_id?: string | null
+  teaching_mode?: TeachingMode
   page_constraints?: number[] | null
   conversation_history?: ConversationTurn[]
 }
@@ -54,12 +56,17 @@ export interface GroundedAnswerResponse {
   document_title: string
   question: string
   grounding_status: GroundingStatus
+  teaching_mode?: TeachingMode
   main_explanation: string
+  steps?: string[]
   supplementary_explanation: string
   document_evidence_summary: string
   key_concepts: GroundedConcept[]
   equations: GroundedEquation[]
   examples: GroundedExample[]
+  key_takeaways?: string[]
+  check_question?: string
+  follow_up_resolution?: string
   source_refs: SourceReference[]
   follow_up_suggestions: string[]
   retrieval: RetrievalDiagnostics

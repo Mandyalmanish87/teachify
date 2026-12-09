@@ -3,10 +3,12 @@
 from fastapi import Request
 
 from app.core.config import Settings
+from app.db.conversation_repository import ConversationRepository
 from app.db.curriculum_repository import CurriculumRepository
 from app.db.document_repository import DocumentRepository
 from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lesson_repository import LessonRepository
+from app.services.conversation_service import ConversationTutorService
 from app.services.curriculum_planner import CurriculumPlannerService
 from app.services.document_service import DocumentService
 from app.services.document_understanding import DocumentUnderstandingService
@@ -66,3 +68,15 @@ def get_curriculum_planner_service(
 ) -> CurriculumPlannerService:
     """Return the Day 7 intelligent curriculum planner service."""
     return request.app.state.curriculum_planner_service
+
+
+def get_conversation_repository(request: Request) -> ConversationRepository:
+    """Return the Day 8 persistent conversations SQLite repository."""
+    return request.app.state.conversation_repository
+
+
+def get_conversation_tutor_service(
+    request: Request,
+) -> ConversationTutorService:
+    """Return the Day 8 multi-turn persistent tutor service."""
+    return request.app.state.conversation_tutor_service

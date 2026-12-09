@@ -12,6 +12,9 @@ from app.models.lesson import (
     assert_safe_text,
 )
 
+TeachingMode = Literal["explain_simply", "step_by_step", "deep_dive", "exam_prep"]
+GroundingStatus = Literal["grounded", "partially_grounded", "insufficient_source"]
+
 
 class ConversationTurn(BaseModel):
     """Single bounded turn in an interactive classroom follow-up conversation."""
@@ -32,6 +35,7 @@ class GroundedAnswerRequest(BaseModel):
     question: str = Field(min_length=2, max_length=1200)
     lesson_id: str | None = None
     topic_id: str | None = None
+    teaching_mode: TeachingMode = "step_by_step"
     page_constraints: list[int] | None = None
     conversation_history: list[ConversationTurn] = Field(default_factory=list, max_length=10)
 
@@ -139,13 +143,18 @@ class GroundedAnswerResponse(BaseModel):
     document_id: str
     document_title: str
     question: str
-    grounding_status: Literal["grounded", "partially_grounded", "insufficient_source"]
+    grounding_status: GroundingStatus
+    teaching_mode: TeachingMode = "step_by_step"
     main_explanation: str = Field(min_length=1)
+    steps: list[str] = Field(default_factory=list)
     supplementary_explanation: str = ""
     document_evidence_summary: str = ""
     key_concepts: list[GroundedConcept] = Field(default_factory=list)
     equations: list[GroundedEquation] = Field(default_factory=list)
     examples: list[GroundedExample] = Field(default_factory=list)
+    key_takeaways: list[str] = Field(default_factory=list)
+    check_question: str = ""
+    follow_up_resolution: str = ""
     source_refs: list[SourceReference] = Field(default_factory=list)
     follow_up_suggestions: list[str] = Field(default_factory=list)
     retrieval: RetrievalDiagnostics
@@ -159,8 +168,12 @@ class GroundedAnswerResponse(BaseModel):
     @model_validator(mode="after")
     def validate_safety(self) -> "GroundedAnswerResponse":
         assert_safe_text(self.main_explanation, "main_explanation")
+        assert_safe_strings(self.steps, "steps")
         assert_safe_text(self.supplementary_explanation, "supplementary_explanation")
         assert_safe_text(self.document_evidence_summary, "document_evidence_summary")
+        assert_safe_strings(self.key_takeaways, "key_takeaways")
+        assert_safe_text(self.check_question, "check_question")
+        assert_safe_text(self.follow_up_resolution, "follow_up_resolution")
         assert_safe_strings(self.follow_up_suggestions, "follow_up_suggestions")
         return self
 

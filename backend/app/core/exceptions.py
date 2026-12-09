@@ -145,6 +145,28 @@ class CurriculumLessonNotFoundError(AppError):
         )
 
 
+class ConversationNotFoundError(AppError):
+    """Raised when a requested tutoring conversation ID does not exist."""
+
+    def __init__(self, conversation_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="conversation_not_found",
+            detail=f"Conversation '{conversation_id}' was not found.",
+        )
+
+
+class EmptyConversationRegenerateError(AppError):
+    """Raised when regenerating the last response in a conversation with no messages yet."""
+
+    def __init__(self, conversation_id: str) -> None:
+        super().__init__(
+            status_code=422,
+            code="conversation_has_no_turns",
+            detail=f"Conversation '{conversation_id}' has no student turn to regenerate yet.",
+        )
+
+
 class AIConfigurationError(AppError):
     """Raised when the configured AI provider or API key is missing/invalid."""
 

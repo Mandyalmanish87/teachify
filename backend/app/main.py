@@ -5,9 +5,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import ai, curricula, documents, health, knowledge, lessons
+from app.api.routes import ai, conversations, curricula, documents, health, knowledge, lessons
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, app_error_handler
+from app.db.conversation_repository import ConversationRepository
 from app.db.curriculum_repository import CurriculumRepository
 from app.db.database import init_db
 from app.db.document_repository import DocumentRepository
@@ -15,6 +16,7 @@ from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lesson_repository import LessonRepository
 from app.providers.base import AIProvider
 from app.providers.registry import create_ai_provider
+from app.services.conversation_service import ConversationTutorService
 from app.services.curriculum_planner import CurriculumPlannerService
 from app.services.document_context import DocumentContextBuilder
 from app.services.document_service import DocumentService
@@ -72,6 +74,15 @@ def create_app(
             knowledge_repository=knowledge_repo,
             curriculum_repository=curriculum_repo,
         )
+        conv_repo = ConversationRepository(db_path=db_path)
+        conv_tutor = ConversationTutorService(
+            document_repository=doc_repository,
+            conversation_repository=conv_repo,
+            grounded_qa_service=grounded_qa,
+            curriculum_repository=curriculum_repo,
+            knowledge_repository=knowledge_repo,
+            lesson_repository=lesson_repository,
+        )
 
         application.state.settings = resolved_settings
         application.state.document_repository = doc_repository
@@ -83,6 +94,8 @@ def create_app(
         application.state.document_understanding_service = doc_understanding
         application.state.curriculum_repository = curriculum_repo
         application.state.curriculum_planner_service = curriculum_planner
+        application.state.conversation_repository = conv_repo
+        application.state.conversation_tutor_service = conv_tutor
         yield
 
     application = FastAPI(
@@ -103,6 +116,7 @@ def create_app(
     application.add_exception_handler(AppError, app_error_handler)
     application.include_router(health.router, prefix="/api")
     application.include_router(ai.router, prefix="/api")
+    application.include_router(conversations.router, prefix="/api")
     application.include_router(documents.router, prefix="/api")
     application.include_router(knowledge.router, prefix="/api")
     application.include_router(curricula.router, prefix="/api")

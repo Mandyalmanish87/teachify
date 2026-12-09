@@ -1,5 +1,6 @@
-"""Document-grounded AI Tutor question answering with strict citation auditing."""
+"""Document-grounded AI Tutor question answering with Day 8 teaching modes & strict citations."""
 
+from collections.abc import Sequence
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -19,61 +20,90 @@ from app.models.qa import (
     GroundedEquation,
     GroundedExample,
     RetrievalDiagnostics,
+    TeachingMode,
     audit_grounded_answer_citations,
 )
 from app.providers.base import AIProvider
 from app.services.document_context import DocumentContextBuilder, QuestionContext
 
 _MAX_HISTORY_TURNS = 6
-_MAX_HISTORY_CHARS = 2400
+_MAX_HISTORY_CHARS = 3200
+
+_TEACHING_MODE_INSTRUCTIONS: dict[TeachingMode, str] = {
+    "explain_simply": (
+        "TEACHING MODE: EXPLAIN SIMPLY.\n"
+        "- Use approachable beginner-friendly language and intuitive real-world analogies inside `supplementary_explanation`.\n"
+        "- Define unfamiliar terminology and every physical symbol plainly.\n"
+        "- Keep `main_explanation` concise, clear, and free of avoidable jargon."
+    ),
+    "step_by_step": (
+        "TEACHING MODE: STEP BY STEP.\n"
+        "- Populate `steps` with clean numbered reasoning stages so each logical step stands out.\n"
+        "- Walk progressively through equations or circuit/mathematical derivations one stage at a time."
+    ),
+    "deep_dive": (
+        "TEACHING MODE: DEEP DIVE.\n"
+        "- Include technical rigor, underlying modeling assumptions, limitations, symbol definitions, and derivation nuances grounded in the PDF."
+    ),
+    "exam_prep": (
+        "TEACHING MODE: EXAM PREPARATION.\n"
+        "- Deliver concise crisp definitions, essential formulas in `equations`, common mistakes in `key_takeaways`, and a targeted practice prompt in `check_question`."
+    ),
+}
 
 _QA_SYSTEM_PROMPT = """You are AI Learning Studio's interactive classroom tutor.
 The uploaded PDF is the strict source of truth.
 
 CRITICAL GROUNDING RULES:
-1. Answer the student's question primarily from the provided EXTRACTED_PAGE_CONTENT slices.
+1. Answer the student's question primarily from the provided EXTRACTED_PAGE_CONTENT slices and RECENT_CONVERSATION_CONTEXT (resolving pronouns like "it", "the second step", or follow-up examples accurately).
 2. NEVER invent page numbers, section IDs, or quotes. Cite ONLY page numbers listed in AVAILABLE_SOURCE_PAGES_FOR_CITATION.
 3. Always populate top-level `source_refs` with the retrieved page(s) backing `main_explanation`, in addition to nested `source_refs` on key_concepts, equations, and PDF examples.
-4. Separate factual statements directly verified in the PDF (`main_explanation`, `document_evidence_summary`, `definition_from_pdf`) from pedagogical intuition (`supplementary_explanation`, `explanation`).
-5. Set `grounding_status` to `"grounded"` when the retrieved PDF pages directly support the core answer (even when extracted from worked problems/examples), `"partially_grounded"` when the PDF covers part of the answer alongside supplementary intuition, or `"insufficient_source"` ONLY when the retrieved pages do not contain relevant evidence for the question.
-6. Return strictly valid JSON matching the schema. Do NOT output HTML, scripts, or markdown fences."""
+4. Separate factual statements verified in the PDF (`main_explanation`, `document_evidence_summary`, `definition_from_pdf`, `steps`) from pedagogical intuition/analogies (`supplementary_explanation`, `explanation`). Set `is_from_pdf=false` on worked numerical examples you synthesize for teaching clarity.
+5. Set `grounding_status` to `"grounded"` when retrieved PDF pages support the core answer, `"partially_grounded"` when the PDF partially covers the answer alongside intuition, or `"insufficient_source"` ONLY when retrieved pages lack relevant evidence for the question.
+6. Keep responses natural and appropriately concise—do not write an essay for a simple question. Populate `steps`, `key_takeaways`, and `check_question` cleanly when helpful.
+7. Return strictly valid JSON matching the schema. Do NOT output HTML, `<script>`, or markdown fences."""
 
 
+# Lightweight outer schemas (unconstrained nested field bounds for Gemini grammar compatibility)
 class _DraftQARef(BaseModel):
-    page_number: int = Field(ge=1)
+    page_number: int
     section_id: str | None = None
-    quote_snippet: str = Field(default="", max_length=240)
+    quote_snippet: str = ""
 
 
 class _DraftQAConcept(BaseModel):
-    term: str = Field(min_length=1)
-    definition_from_pdf: str = Field(min_length=1)
+    term: str
+    definition_from_pdf: str
     explanation: str = ""
-    source_refs: list[_DraftQARef] = Field(min_length=1)
+    source_refs: list[_DraftQARef] = Field(default_factory=list)
 
 
 class _DraftQAEquation(BaseModel):
-    label: str = Field(min_length=1)
-    latex: str = Field(min_length=1)
-    meaning: str = Field(min_length=1)
-    source_refs: list[_DraftQARef] = Field(min_length=1)
+    label: str
+    latex: str
+    meaning: str
+    source_refs: list[_DraftQARef] = Field(default_factory=list)
 
 
 class _DraftQAExample(BaseModel):
-    title: str = Field(min_length=1)
-    summary: str = Field(min_length=1)
+    title: str
+    summary: str
     is_from_pdf: bool = True
     source_refs: list[_DraftQARef] = Field(default_factory=list)
 
 
 class _DraftGroundedQA(BaseModel):
     grounding_status: Literal["grounded", "partially_grounded", "insufficient_source"]
-    main_explanation: str = Field(min_length=1)
+    main_explanation: str
+    steps: list[str] = Field(default_factory=list)
     supplementary_explanation: str = ""
     document_evidence_summary: str = ""
     key_concepts: list[_DraftQAConcept] = Field(default_factory=list)
     equations: list[_DraftQAEquation] = Field(default_factory=list)
     examples: list[_DraftQAExample] = Field(default_factory=list)
+    key_takeaways: list[str] = Field(default_factory=list)
+    check_question: str = ""
+    follow_up_resolution: str = ""
     source_refs: list[_DraftQARef] = Field(default_factory=list)
     follow_up_suggestions: list[str] = Field(default_factory=list)
 
@@ -85,7 +115,7 @@ def _bound_conversation_history(
     remaining = _MAX_HISTORY_CHARS
 
     if lesson_summary:
-        clipped = lesson_summary[:600]
+        clipped = lesson_summary[:800]
         bounded.append(("system", clipped))
         remaining -= len(clipped)
 
@@ -115,20 +145,34 @@ def _build_diagnostics(ctx: QuestionContext) -> RetrievalDiagnostics:
     )
 
 
-def _map_refs(refs: list[_DraftQARef], document_id: str) -> list[SourceReference]:
+def _map_refs(
+    refs: list[_DraftQARef],
+    document_id: str,
+    fallback_pages: list[int] | None = None,
+) -> list[SourceReference]:
+    if not refs and fallback_pages:
+        return [
+            SourceReference(
+                document_id=document_id,
+                page_number=p,
+                section_id=None,
+                quote_snippet="",
+            )
+            for p in fallback_pages[:1]
+        ]
     return [
         SourceReference(
             document_id=document_id,
             page_number=ref.page_number,
             section_id=ref.section_id,
-            quote_snippet=ref.quote_snippet,
+            quote_snippet=ref.quote_snippet[:240],
         )
         for ref in refs
     ]
 
 
 class GroundedQAService:
-    """Coordinates SQLite page retrieval, AI provider execution, and strict citation checks."""
+    """Coordinates SQLite page retrieval, AI provider execution, teaching modes, and citation checks."""
 
     def __init__(
         self,
@@ -185,9 +229,15 @@ class GroundedQAService:
             pages=previews,
         )
 
-    async def answer_question(self, request: GroundedAnswerRequest) -> GroundedAnswerResponse:
-        lesson_context_note = ""
-        if request.lesson_id and self.lesson_repository is not None:
+    async def answer_question(
+        self,
+        request: GroundedAnswerRequest,
+        *,
+        lesson_context_override: str = "",
+        priority_pages: Sequence[int] = (),
+    ) -> GroundedAnswerResponse:
+        lesson_context_note = lesson_context_override.strip()
+        if not lesson_context_note and request.lesson_id and self.lesson_repository is not None:
             lesson = self.lesson_repository.get_lesson(request.lesson_id)
             if lesson is not None and lesson.document_id == request.document_id:
                 topic_part = ""
@@ -205,11 +255,11 @@ class GroundedQAService:
             question=request.question,
             page_constraints=request.page_constraints,
             conversation_history=history_turns,
+            priority_pages=priority_pages,
         )
         diagnostics = _build_diagnostics(ctx)
         doc_title = ctx.document.metadata.title or ctx.document.filename
 
-        # Fail fast & honestly if no relevant text in the PDF matched the user's question.
         if not ctx.has_relevant_matches or not ctx.pages_included:
             ocr_note = (
                 f" Note: {len(ctx.ocr_needed_pages_skipped)} scanned/image-only page(s) in this PDF "
@@ -228,6 +278,7 @@ class GroundedQAService:
                 document_title=doc_title,
                 question=request.question,
                 grounding_status="insufficient_source",
+                teaching_mode=request.teaching_mode,
                 main_explanation=(
                     f"No relevant material matching '{request.question}' was found in the extracted text "
                     f"of '{doc_title}' ({ctx.document.page_count} pages).{ocr_note}"
@@ -240,6 +291,9 @@ class GroundedQAService:
                 key_concepts=[],
                 equations=[],
                 examples=[],
+                key_takeaways=[],
+                check_question="",
+                follow_up_resolution="",
                 source_refs=[],
                 follow_up_suggestions=topic_suggestions,
                 retrieval=diagnostics,
@@ -249,8 +303,13 @@ class GroundedQAService:
                 fallback_used=False,
             )
 
+        mode_instruction = _TEACHING_MODE_INSTRUCTIONS.get(
+            request.teaching_mode, _TEACHING_MODE_INSTRUCTIONS["step_by_step"]
+        )
+        system_prompt = f"{_QA_SYSTEM_PROMPT}\n\n{mode_instruction}"
+
         result = await self.ai_provider.generate_contextual_response(
-            system_prompt=_QA_SYSTEM_PROMPT,
+            system_prompt=system_prompt,
             context_block=ctx.rendered_context,
             user_question=request.question,
             response_model=_DraftGroundedQA,
@@ -258,7 +317,11 @@ class GroundedQAService:
             temperature=0.2,
             max_output_tokens=4096,
         )
-        draft = result.parsed
+        draft: _DraftGroundedQA = result.parsed
+
+        fallback_pages = [
+            r.page_number for r in draft.source_refs if r.page_number in set(ctx.page_numbers)
+        ] or list(ctx.page_numbers[:1])
 
         mapped_top_refs = _map_refs(draft.source_refs, ctx.document.document_id)
         mapped_concepts = [
@@ -266,18 +329,20 @@ class GroundedQAService:
                 term=c.term.strip(),
                 definition_from_pdf=c.definition_from_pdf.strip(),
                 explanation=c.explanation.strip(),
-                source_refs=_map_refs(c.source_refs, ctx.document.document_id),
+                source_refs=_map_refs(c.source_refs, ctx.document.document_id, fallback_pages),
             )
             for c in draft.key_concepts
+            if c.term.strip() and c.definition_from_pdf.strip()
         ]
         mapped_equations = [
             GroundedEquation(
                 label=eq.label.strip(),
                 latex=eq.latex.strip(),
                 meaning=eq.meaning.strip(),
-                source_refs=_map_refs(eq.source_refs, ctx.document.document_id),
+                source_refs=_map_refs(eq.source_refs, ctx.document.document_id, fallback_pages),
             )
             for eq in draft.equations
+            if eq.label.strip() and eq.latex.strip() and eq.meaning.strip()
         ]
         mapped_examples = [
             GroundedExample(
@@ -287,17 +352,17 @@ class GroundedQAService:
                 source_refs=_map_refs(ex.source_refs, ctx.document.document_id),
             )
             for ex in draft.examples
+            if ex.title.strip() and ex.summary.strip()
         ]
 
         deduped_refs: list[SourceReference] = []
         seen_ref_keys: set[tuple[int, str | None]] = set()
-        nested_pdf_refs: list[SourceReference] = [
+        for ref in [
             *mapped_top_refs,
             *(ref for c in mapped_concepts for ref in c.source_refs),
             *(ref for eq in mapped_equations for ref in eq.source_refs),
             *(ref for ex in mapped_examples if ex.is_from_pdf for ref in ex.source_refs),
-        ]
-        for ref in nested_pdf_refs:
+        ]:
             key = (ref.page_number, ref.section_id)
             if key not in seen_ref_keys:
                 seen_ref_keys.add(key)
@@ -320,14 +385,21 @@ class GroundedQAService:
                 document_title=doc_title,
                 question=request.question,
                 grounding_status=status_normalized,  # type: ignore[arg-type]
+                teaching_mode=request.teaching_mode,
                 main_explanation=draft.main_explanation.strip(),
+                steps=[s.strip() for s in draft.steps if s.strip()][:8],
                 supplementary_explanation=draft.supplementary_explanation.strip(),
                 document_evidence_summary=draft.document_evidence_summary.strip(),
                 key_concepts=mapped_concepts,
                 equations=mapped_equations,
                 examples=mapped_examples,
+                key_takeaways=[k.strip() for k in draft.key_takeaways if k.strip()][:5],
+                check_question=draft.check_question.strip(),
+                follow_up_resolution=draft.follow_up_resolution.strip(),
                 source_refs=effective_top_refs,
-                follow_up_suggestions=[s.strip() for s in draft.follow_up_suggestions if s.strip()][:4],
+                follow_up_suggestions=[
+                    s.strip() for s in draft.follow_up_suggestions if s.strip()
+                ][:4],
                 retrieval=diagnostics,
                 provider=result.usage.provider,
                 model=result.usage.model,
