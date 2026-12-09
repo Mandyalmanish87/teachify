@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { ArrowLeft, BookOpenText, Loader2, Sparkles } from 'lucide-react'
 import {
   deleteDocument,
   fetchHealth,
@@ -7,13 +7,19 @@ import {
   listDocuments,
   uploadDocument,
 } from './api/documents'
+import { generateLesson, getLesson, listDocumentLessons } from './api/lessons'
 import { DocumentLibrary } from './components/DocumentLibrary'
 import { DocumentOverview } from './components/DocumentOverview'
+import { LessonGeneratorCard } from './components/LessonPlanner/LessonGeneratorCard'
+import { LessonPlanPanel } from './components/LessonPlanner/LessonPlanPanel'
 import { PageTextExplorer } from './components/PageTextExplorer'
 import { SectionOutline } from './components/SectionOutline'
 import { TopBar } from './components/TopBar'
 import { UploadPanel } from './components/UploadPanel'
 import type { DocumentDetail, DocumentSummary, HealthStatus } from './types/document'
+import type { LessonPlan, LessonPreferences, LessonSummary } from './types/lesson'
+
+type WorkspaceTab = 'learning-path' | 'source'
 
 export default function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null)
@@ -26,28 +32,63 @@ export default function App() {
   const [uploadError, setUploadError] = useState('')
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [currentPage, setCurrentPage] = useState(1)
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('learning-path')
+  const [returnedFromCitation, setReturnedFromCitation] = useState(false)
 
-  const refreshDocuments = useCallback(async (selectId?: string) => {
-    setLoadingList(true)
+  // Phase 2 lesson planner state
+  const [lessons, setLessons] = useState<LessonSummary[]>([])
+  const [activeLesson, setActiveLesson] = useState<LessonPlan | null>(null)
+  const [generatingLesson, setGeneratingLesson] = useState(false)
+  const [lessonError, setLessonError] = useState('')
+  const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null)
+
+  const loadLessonsForDocument = useCallback(async (documentId: string) => {
+    setLessonError('')
+    setSelectedTopicId(null)
     try {
-      const items = await listDocuments()
-      setDocuments(items)
-      const targetId = selectId ?? items[0]?.document_id
-      if (targetId) {
-        setLoadingDetail(true)
-        const detail = await getDocument(targetId)
-        setActiveDocument(detail)
-        setCurrentPage(1)
+      const summaries = await listDocumentLessons(documentId)
+      setLessons(summaries)
+      if (summaries[0]) {
+        const latestPlan = await getLesson(summaries[0].lesson_id)
+        setActiveLesson(latestPlan)
+        setSelectedTopicId(latestPlan.topics[0]?.id ?? null)
       } else {
-        setActiveDocument(null)
+        setActiveLesson(null)
       }
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : 'Unable to connect to backend.')
-    } finally {
-      setLoadingList(false)
-      setLoadingDetail(false)
+      setLessons([])
+      setActiveLesson(null)
+      setLessonError(err instanceof Error ? err.message : 'Unable to load saved learning paths.')
     }
   }, [])
+
+  const refreshDocuments = useCallback(
+    async (selectId?: string) => {
+      setLoadingList(true)
+      try {
+        const items = await listDocuments()
+        setDocuments(items)
+        const targetId = selectId ?? items[0]?.document_id
+        if (targetId) {
+          setLoadingDetail(true)
+          const detail = await getDocument(targetId)
+          setActiveDocument(detail)
+          setCurrentPage(1)
+          await loadLessonsForDocument(targetId)
+        } else {
+          setActiveDocument(null)
+          setLessons([])
+          setActiveLesson(null)
+        }
+      } catch (err) {
+        setUploadError(err instanceof Error ? err.message : 'Unable to connect to backend.')
+      } finally {
+        setLoadingList(false)
+        setLoadingDetail(false)
+      }
+    },
+    [loadLessonsForDocument],
+  )
 
   useEffect(() => {
     void (async () => {
@@ -70,6 +111,12 @@ export default function App() {
       const created = await uploadDocument(file)
       setActiveDocument(created)
       setCurrentPage(1)
+      setActiveTab('learning-path')
+      setReturnedFromCitation(false)
+      setLessons([])
+      setActiveLesson(null)
+      setSelectedTopicId(null)
+      setLessonError('')
       const items = await listDocuments()
       setDocuments(items)
     } catch (err) {
@@ -83,10 +130,12 @@ export default function App() {
     if (activeDocument?.document_id === documentId) return
     setLoadingDetail(true)
     setUploadError('')
+    setReturnedFromCitation(false)
     try {
       const detail = await getDocument(documentId)
       setActiveDocument(detail)
       setCurrentPage(1)
+      await loadLessonsForDocument(documentId)
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Failed to load document.')
     } finally {
@@ -107,8 +156,12 @@ export default function App() {
           const detail = await getDocument(nextId)
           setActiveDocument(detail)
           setCurrentPage(1)
+          await loadLessonsForDocument(nextId)
         } else {
           setActiveDocument(null)
+          setLessons([])
+          setActiveLesson(null)
+          setSelectedTopicId(null)
         }
       }
     } catch (err) {
@@ -118,8 +171,53 @@ export default function App() {
     }
   }
 
+  async function handleGenerateLesson(params: {
+    selectedSectionId: string | null
+    preferences: LessonPreferences
+    forceRegenerate: boolean
+  }) {
+    if (!activeDocument) return
+    setGeneratingLesson(true)
+    setLessonError('')
+    try {
+      const generated = await generateLesson({
+        document_id: activeDocument.document_id,
+        selected_section_id: params.selectedSectionId,
+        learning_preferences: params.preferences,
+        force_regenerate: params.forceRegenerate,
+      })
+      setActiveLesson(generated)
+      setSelectedTopicId(generated.topics[0]?.id ?? null)
+      const summaries = await listDocumentLessons(activeDocument.document_id)
+      setLessons(summaries)
+    } catch (err) {
+      setLessonError(
+        err instanceof Error ? err.message : 'Failed to generate learning path.',
+      )
+    } finally {
+      setGeneratingLesson(false)
+    }
+  }
+
+  async function handleSelectSavedLesson(lessonId: string) {
+    setLessonError('')
+    try {
+      const plan = await getLesson(lessonId)
+      setActiveLesson(plan)
+      setSelectedTopicId(plan.topics[0]?.id ?? null)
+    } catch (err) {
+      setLessonError(err instanceof Error ? err.message : 'Failed to load lesson plan.')
+    }
+  }
+
+  function handleInspectCitedPage(pageNumber: number) {
+    setCurrentPage(pageNumber)
+    setActiveTab('source')
+    setReturnedFromCitation(true)
+  }
+
   return (
-    <main className="mx-auto max-w-[1220px] px-5 sm:px-9">
+    <main className="mx-auto max-w-[1240px] px-5 sm:px-9">
       <TopBar health={health} healthError={healthError} />
 
       <section className="py-10 text-center sm:py-12">
@@ -130,9 +228,9 @@ export default function App() {
           Turn what you read{' '}
           <em className="font-serif font-medium text-[#a45d40]">into what you understand.</em>
         </h1>
-        <p className="mx-auto max-w-[560px] text-sm leading-relaxed text-[#77786e]">
-          Phase 1 foundation: upload educational PDFs, extract page-referenced text and headings,
-          and browse documents stored locally in SQLite.
+        <p className="mx-auto max-w-[590px] text-sm leading-relaxed text-[#77786e]">
+          Upload educational PDFs, inspect extracted text and structure, and generate a
+          page-grounded AI learning path with objectives, concepts, examples, and checkpoints.
         </p>
       </section>
 
@@ -149,15 +247,15 @@ export default function App() {
           />
           <aside className="rounded-[13px] border border-[#dedbd1] bg-[#eae9df] p-5">
             <p className="m-0 font-mono text-[10px] tracking-[0.15em] text-[#a35e40]">
-              PHASE 1 SCOPE
+              PHASE 1–2 ACTIVE
             </p>
             <h3 className="mt-2 mb-2 font-serif text-xl font-medium text-[#262923]">
-              Document source of truth.
+              Grounded AI lesson planning.
             </h3>
             <p className="m-0 text-xs leading-relaxed text-[#5c5d53]">
-              Every heading and page snippet shown here is extracted directly from your PDF and
-              persisted in SQLite. Lesson planning, interactive tutoring, whiteboard rendering,
-              lectures, and quizzes will layer onto this verified foundation in upcoming phases.
+              Every generated topic and checkpoint is validated with Pydantic and anchored to
+              exact PDF page citations. Interactive tutoring, tldraw/KaTeX/Plotly whiteboards,
+              and narrated lectures arrive in Phases 3–5.
             </p>
           </aside>
         </div>
@@ -171,18 +269,104 @@ export default function App() {
           ) : activeDocument ? (
             <>
               <DocumentOverview document={activeDocument} />
-              <div className="grid grid-cols-1 gap-5 xl:grid-cols-[310px_minmax(0,1fr)]">
-                <SectionOutline
-                  sections={activeDocument.sections}
-                  currentPage={currentPage}
-                  onJumpToPage={setCurrentPage}
-                />
-                <PageTextExplorer
-                  pages={activeDocument.pages}
-                  currentPage={currentPage}
-                  onSelectPage={setCurrentPage}
-                />
+
+              <div
+                role="tablist"
+                aria-label="Document workspace views"
+                className="flex flex-wrap items-center gap-2 rounded-[11px] border border-[#e4e0d6] bg-[#f7f5ef] p-1.5"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'learning-path'}
+                  onClick={() => {
+                    setActiveTab('learning-path')
+                    setReturnedFromCitation(false)
+                  }}
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-[8px] px-4 py-2 text-xs font-medium transition-colors ${
+                    activeTab === 'learning-path'
+                      ? 'bg-[#303c32] text-[#fffdf6]'
+                      : 'text-[#4d5047] hover:bg-[#ece8dc]'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>AI Learning Path</span>
+                  {lessons.length > 0 && (
+                    <span className="rounded-full bg-white/15 px-1.5 py-0.5 font-mono text-[10px]">
+                      {lessons.length}
+                    </span>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === 'source'}
+                  onClick={() => setActiveTab('source')}
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-[8px] px-4 py-2 text-xs font-medium transition-colors ${
+                    activeTab === 'source'
+                      ? 'bg-[#303c32] text-[#fffdf6]'
+                      : 'text-[#4d5047] hover:bg-[#ece8dc]'
+                  }`}
+                >
+                  <BookOpenText className="h-3.5 w-3.5" />
+                  <span>Source Document ({activeDocument.page_count} pages)</span>
+                </button>
               </div>
+
+              {activeTab === 'learning-path' ? (
+                <div className="space-y-5">
+                  <LessonGeneratorCard
+                    document={activeDocument}
+                    lessons={lessons}
+                    activeLessonId={activeLesson?.lesson_id ?? null}
+                    generating={generatingLesson}
+                    error={lessonError}
+                    onGenerate={handleGenerateLesson}
+                    onSelectSavedLesson={(id) => void handleSelectSavedLesson(id)}
+                  />
+                  {activeLesson && (
+                    <LessonPlanPanel
+                      lesson={activeLesson}
+                      sections={activeDocument.sections}
+                      selectedTopicId={selectedTopicId}
+                      onSelectTopic={setSelectedTopicId}
+                      onInspectPage={handleInspectCitedPage}
+                    />
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {returnedFromCitation && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-[9px] border border-[#dfc8b6] bg-[#f8efe7] px-4 py-2.5 text-xs text-[#6e3f23]">
+                      <span>Inspecting source citation on Page {currentPage}.</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('learning-path')
+                          setReturnedFromCitation(false)
+                        }}
+                        className="inline-flex cursor-pointer items-center gap-1 rounded bg-[#a45d40] px-2.5 py-1 font-medium text-white hover:bg-[#8d4c31]"
+                      >
+                        <ArrowLeft className="h-3 w-3" />
+                        Back to Learning Path
+                      </button>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-1 gap-5 xl:grid-cols-[310px_minmax(0,1fr)]">
+                    <SectionOutline
+                      sections={activeDocument.sections}
+                      currentPage={currentPage}
+                      onJumpToPage={setCurrentPage}
+                    />
+                    <PageTextExplorer
+                      pages={activeDocument.pages}
+                      currentPage={currentPage}
+                      onSelectPage={setCurrentPage}
+                    />
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <div className="flex min-h-[380px] flex-col items-center justify-center rounded-[13px] border border-dashed border-[#d7d2c5] bg-[#fbfaf6]/80 p-10 text-center">
@@ -194,7 +378,7 @@ export default function App() {
               </h2>
               <p className="m-0 max-w-md text-xs leading-relaxed text-[#77786e]">
                 Upload a textbook chapter, lecture slide deck, or research paper on the left to
-                inspect extracted page text, document metadata, and detected headings.
+                inspect extracted pages and generate a structured AI learning path.
               </p>
             </div>
           )}
@@ -202,8 +386,8 @@ export default function App() {
       </section>
 
       <footer className="mt-10 flex flex-wrap justify-between gap-4 border-t border-[#dedbd1] py-7 font-mono text-[10px] tracking-[0.08em] text-[#99978d]">
-        <span>AI LEARNING STUDIO · PHASE 1</span>
-        <span>LOCAL FASTAPI + SQLITE + PYMUPDF</span>
+        <span>AI LEARNING STUDIO · PHASE 2</span>
+        <span>LOCAL FASTAPI + SQLITE + PYMUPDF + PROVIDER ADAPTER</span>
       </footer>
     </main>
   )
