@@ -1,89 +1,56 @@
-from pathlib import Path
-from uuid import uuid4
-import re
+"""FastAPI application factory and entrypoint."""
 
-import fitz
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-APP_DIR = Path(__file__).resolve().parent.parent
-STORAGE_DIR = APP_DIR / "storage"
-STORAGE_DIR.mkdir(parents=True, exist_ok=True)
-MAX_UPLOAD_BYTES = 30 * 1024 * 1024
-
-app = FastAPI(
-    title="AI Learning Studio API",
-    version="0.1.0",
-    description="Local-first PDF-to-learning application API",
-)
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+from app.api.routes import documents, health
+from app.core.config import Settings, get_settings
+from app.core.exceptions import AppError, app_error_handler
+from app.db.database import init_db
+from app.db.document_repository import DocumentRepository
+from app.services.document_service import DocumentService
 
 
-def safe_filename(name: str) -> str:
-    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(name).name)
-    return cleaned[:100] or "document.pdf"
+def create_app(settings: Settings | None = None) -> FastAPI:
+    """Build and configure the FastAPI application instance."""
+    resolved_settings = settings or get_settings()
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        storage_dir = resolved_settings.resolve_storage_dir()
+        storage_dir.mkdir(parents=True, exist_ok=True)
+        db_path = resolved_settings.resolve_database_path()
+        init_db(db_path)
+
+        repository = DocumentRepository(db_path=db_path)
+        service = DocumentService(settings=resolved_settings, repository=repository)
+
+        application.state.settings = resolved_settings
+        application.state.document_repository = repository
+        application.state.document_service = service
+        yield
+
+    application = FastAPI(
+        title=f"{resolved_settings.app_name} API",
+        version=resolved_settings.app_version,
+        description="Local-first PDF-to-interactive-learning API",
+        lifespan=lifespan,
+    )
+
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=resolved_settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    application.add_exception_handler(AppError, app_error_handler)
+    application.include_router(health.router, prefix="/api")
+    application.include_router(documents.router, prefix="/api")
+    return application
 
 
-@app.get("/api/health")
-def health():
-    return {"status": "ok", "app": "AI Learning Studio", "version": "0.1.0"}
-
-
-@app.post("/api/documents/upload")
-async def upload_document(file: UploadFile = File(...)):
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Please upload a PDF file.")
-
-    content = await file.read()
-    if not content:
-        raise HTTPException(status_code=400, detail="The uploaded file is empty.")
-    if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="PDF exceeds the 30 MB upload limit.")
-
-    document_id = str(uuid4())
-    stored_name = f"{document_id}_{safe_filename(file.filename)}"
-    destination = STORAGE_DIR / stored_name
-    destination.write_bytes(content)
-
-    try:
-        pdf = fitz.open(stream=content, filetype="pdf")
-        pages = []
-        for page_number, page in enumerate(pdf, start=1):
-            pages.append({
-                "page_number": page_number,
-                "text": page.get_text("text").strip()
-            })
-        metadata = pdf.metadata or {}
-        page_count = pdf.page_count
-        pdf.close()
-    except Exception:
-        destination.unlink(missing_ok=True)
-        raise HTTPException(
-            status_code=422,
-            detail="This PDF could not be read. It may be damaged, encrypted, or image-only."
-        )
-
-    extracted_chars = sum(len(page["text"]) for page in pages)
-    return {
-        "document_id": document_id,
-        "filename": file.filename,
-        "page_count": page_count,
-        "extracted_characters": extracted_chars,
-        "metadata": {
-            "title": metadata.get("title") or "",
-            "author": metadata.get("author") or "",
-        },
-        "pages": pages,
-        "note": (
-            "No selectable text was found. This may be a scanned PDF; OCR support "
-            "will be added in a later milestone."
-            if extracted_chars == 0 else None
-        ),
-    }
+app = create_app()
