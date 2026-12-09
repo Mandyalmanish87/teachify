@@ -5,15 +5,23 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import documents, health
+from app.api.routes import documents, health, lessons
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, app_error_handler
 from app.db.database import init_db
 from app.db.document_repository import DocumentRepository
+from app.db.lesson_repository import LessonRepository
+from app.providers.base import AIProvider
+from app.providers.registry import create_ai_provider
+from app.services.document_context import DocumentContextBuilder
 from app.services.document_service import DocumentService
+from app.services.lesson_planner import LessonPlannerService
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    ai_provider: AIProvider | None = None,
+) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     resolved_settings = settings or get_settings()
 
@@ -24,12 +32,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         db_path = resolved_settings.resolve_database_path()
         init_db(db_path)
 
-        repository = DocumentRepository(db_path=db_path)
-        service = DocumentService(settings=resolved_settings, repository=repository)
+        doc_repository = DocumentRepository(db_path=db_path)
+        doc_service = DocumentService(settings=resolved_settings, repository=doc_repository)
+
+        lesson_repository = LessonRepository(db_path=db_path)
+        context_builder = DocumentContextBuilder(
+            repository=doc_repository,
+            default_max_chars=resolved_settings.lesson_context_max_chars,
+            default_max_pages=resolved_settings.lesson_context_max_pages,
+        )
+        resolved_provider = ai_provider or create_ai_provider(resolved_settings)
+        lesson_planner = LessonPlannerService(
+            ai_provider=resolved_provider,
+            context_builder=context_builder,
+            document_repository=doc_repository,
+            lesson_repository=lesson_repository,
+        )
 
         application.state.settings = resolved_settings
-        application.state.document_repository = repository
-        application.state.document_service = service
+        application.state.document_repository = doc_repository
+        application.state.document_service = doc_service
+        application.state.lesson_repository = lesson_repository
+        application.state.lesson_planner_service = lesson_planner
         yield
 
     application = FastAPI(
@@ -50,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.add_exception_handler(AppError, app_error_handler)
     application.include_router(health.router, prefix="/api")
     application.include_router(documents.router, prefix="/api")
+    application.include_router(lessons.router, prefix="/api")
     return application
 
 

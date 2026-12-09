@@ -45,11 +45,44 @@ CREATE TABLE IF NOT EXISTS document_sections (
     excerpt TEXT NOT NULL DEFAULT ''
 );
 
+CREATE TABLE IF NOT EXISTS lesson_plans (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    request_signature TEXT NOT NULL,
+    selected_section_id TEXT,
+    document_title TEXT NOT NULL,
+    document_type TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    overview TEXT NOT NULL,
+    teaching_sequence_rationale TEXT NOT NULL,
+    source_refs_json TEXT NOT NULL,
+    generation_metadata_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(document_id, request_signature)
+);
+
+CREATE TABLE IF NOT EXISTS lesson_topics (
+    id TEXT PRIMARY KEY,
+    lesson_plan_id TEXT NOT NULL REFERENCES lesson_plans(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    supplementary_guidance TEXT NOT NULL DEFAULT '',
+    estimated_minutes INTEGER NOT NULL,
+    payload_json TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_document_pages_doc_page
     ON document_pages(document_id, page_number);
 
 CREATE INDEX IF NOT EXISTS idx_document_sections_doc_order
     ON document_sections(document_id, order_index);
+
+CREATE INDEX IF NOT EXISTS idx_lesson_plans_doc_created
+    ON lesson_plans(document_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_lesson_topics_plan_order
+    ON lesson_topics(lesson_plan_id, order_index);
 """
 
 
