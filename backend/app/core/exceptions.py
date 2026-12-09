@@ -43,6 +43,105 @@ class DocumentNotFoundError(AppError):
         )
 
 
+class DocumentUnprocessableForLessonError(AppError):
+    """Raised when a document lacks selectable text required for lesson planning."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(
+            status_code=422,
+            code="document_no_selectable_text",
+            detail=detail,
+        )
+
+
+class SectionNotFoundError(AppError):
+    """Raised when a requested section ID does not belong to the target document."""
+
+    def __init__(self, section_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="section_not_found",
+            detail=f"Section '{section_id}' was not found in this document.",
+        )
+
+
+class LessonNotFoundError(AppError):
+    """Raised when a requested lesson plan ID does not exist."""
+
+    def __init__(self, lesson_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="lesson_not_found",
+            detail=f"Lesson plan '{lesson_id}' was not found.",
+        )
+
+
+class AIConfigurationError(AppError):
+    """Raised when the configured AI provider or API key is missing/invalid."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(
+            status_code=503,
+            code="ai_not_configured",
+            detail=detail,
+        )
+
+
+class AIAuthenticationError(AppError):
+    """Raised when the upstream AI provider rejects backend credentials."""
+
+    def __init__(self, detail: str = "AI provider authentication failed. Check backend API credentials.") -> None:
+        super().__init__(
+            status_code=502,
+            code="ai_authentication_failed",
+            detail=detail,
+        )
+
+
+class AIQuotaExceededError(AppError):
+    """Raised when the upstream AI provider returns rate-limit or quota errors."""
+
+    def __init__(self, detail: str = "AI provider quota or rate limit exceeded. Please try again shortly.") -> None:
+        super().__init__(
+            status_code=429,
+            code="ai_quota_exceeded",
+            detail=detail,
+        )
+
+
+class AITimeoutError(AppError):
+    """Raised when an AI provider call exceeds the configured timeout."""
+
+    def __init__(self, detail: str = "The AI provider timed out while generating the learning path.") -> None:
+        super().__init__(
+            status_code=504,
+            code="ai_timeout",
+            detail=detail,
+        )
+
+
+class AIInvalidResponseError(AppError):
+    """Raised when an AI provider returns malformed JSON, invalid schema, or bad citations."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(
+            status_code=502,
+            code="ai_invalid_response",
+            detail=detail,
+        )
+
+
+class AIProviderError(AppError):
+    """Raised for unexpected upstream AI provider failures."""
+
+    def __init__(self, detail: str = "AI provider request failed unexpectedly.") -> None:
+        super().__init__(
+            status_code=502,
+            code="ai_provider_error",
+            detail=detail,
+        )
+
+
 async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
     """Serialize domain errors cleanly while keeping standard `detail` compatibility."""
     return JSONResponse(

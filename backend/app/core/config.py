@@ -18,17 +18,21 @@ class Settings(BaseSettings):
     )
 
     app_name: str = Field(default="AI Learning Studio")
-    app_version: str = Field(default="0.1.0")
+    app_version: str = Field(default="0.2.0")
     environment: str = Field(default="development")
     storage_dir: Path = Field(default=BACKEND_ROOT / "storage")
     database_path: Path = Field(default=BACKEND_ROOT / "storage" / "learning_studio.db")
     max_upload_mb: int = Field(default=30, ge=1, le=200)
     cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
 
-    # Provider-independent AI config (populated and consumed from Phase 2 onward)
+    # Provider-independent AI configuration (backend-only)
     ai_provider: str = Field(default="gemini")
     gemini_api_key: str = Field(default="")
     gemini_model: str = Field(default="gemini-2.5-flash")
+    ai_timeout_seconds: int = Field(default=60, ge=1, le=300)
+    ai_max_retries: int = Field(default=2, ge=0, le=5)
+    lesson_context_max_chars: int = Field(default=24000, ge=1500, le=200000)
+    lesson_context_max_pages: int = Field(default=12, ge=1, le=100)
 
     def resolve_storage_dir(self) -> Path:
         path = self.storage_dir
