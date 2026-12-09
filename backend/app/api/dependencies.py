@@ -6,6 +6,7 @@ from app.core.config import Settings
 from app.db.conversation_repository import ConversationRepository
 from app.db.curriculum_repository import CurriculumRepository
 from app.db.document_repository import DocumentRepository
+from app.db.evidence_repository import EvidenceRepository
 from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lesson_repository import LessonRepository
 from app.services.conversation_service import ConversationTutorService
@@ -80,3 +81,8 @@ def get_conversation_tutor_service(
 ) -> ConversationTutorService:
     """Return the Day 8 multi-turn persistent tutor service."""
     return request.app.state.conversation_tutor_service
+
+
+def get_evidence_repository(request: Request) -> EvidenceRepository:
+    """Return the Day 9 persisted PDF evidence unit repository."""
+    return request.app.state.evidence_repository

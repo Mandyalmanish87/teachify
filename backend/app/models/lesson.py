@@ -31,12 +31,16 @@ _assert_safe_strings = assert_safe_strings
 
 
 class SourceReference(BaseModel):
-    """Strict source citation anchoring AI content to an uploaded PDF page and optional section."""
+    """Strict source citation anchoring AI content to an uploaded PDF page, section, and optional evidence passage."""
 
     document_id: str = Field(min_length=1)
     page_number: int = Field(ge=1)
     section_id: str | None = None
     quote_snippet: str = Field(default="", max_length=240)
+    evidence_id: str | None = None
+    paragraph_index: int | None = Field(default=None, ge=0)
+    start_offset: int | None = Field(default=None, ge=0)
+    end_offset: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def validate_safety(self) -> "SourceReference":

@@ -26,6 +26,7 @@ import type {
   LessonPreferences,
   LessonSummary,
 } from '../../types/lesson'
+import type { CitationInspectionTarget } from '../../types/qa'
 import { CurriculumPanel } from '../Curriculum/CurriculumPanel'
 import { DocumentOverview } from '../DocumentOverview'
 import { KnowledgeExplorer } from '../Knowledge/KnowledgeExplorer'
@@ -47,6 +48,7 @@ interface ClassroomViewProps {
   selectedTopicId: string | null
   subTab: ClassroomSubTab
   currentPage: number
+  citationTarget?: CitationInspectionTarget | null
   returnedFromCitation: boolean
   citationReturnLabel?: string
   generatingLesson: boolean
@@ -81,7 +83,7 @@ interface ClassroomViewProps {
   onRegenerateCurriculum?: (preferences: CurriculumPreferences) => Promise<void>
   onOpenCurriculumLesson?: (lesson: CurriculumLesson) => void
   onReextractDocument?: (force: boolean) => void
-  onInspectPage: (pageNumber: number) => void
+  onInspectPage: (pageNumber: number, target?: CitationInspectionTarget) => void
   onSelectPage: (pageNumber: number) => void
   onReturnFromCitation: () => void
 }
@@ -94,6 +96,7 @@ export function ClassroomView({
   selectedTopicId,
   subTab,
   currentPage,
+  citationTarget = null,
   returnedFromCitation,
   citationReturnLabel = 'Back to Whiteboard',
   generatingLesson,
@@ -493,16 +496,92 @@ export function ClassroomView({
       {subTab === 'source' && (
         <div className="space-y-5">
           {returnedFromCitation && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dfc8b6] bg-[#f8efe7] px-4 py-2.5 text-xs text-[#6e3f23]">
-              <span>Inspecting source citation on Page {currentPage}.</span>
-              <button
-                type="button"
-                onClick={onReturnFromCitation}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#b85d38] px-3 py-1.5 font-medium text-white hover:bg-[#9c4c2b]"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                {citationReturnLabel}
-              </button>
+            <div
+              aria-label="Source Explorer"
+              className="space-y-2.5 rounded-xl border border-[#dfc8b6] bg-[#f8efe7] px-4 py-3 text-xs text-[#6e3f23]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-medium">
+                      Inspecting source citation on Page {currentPage}.
+                    </span>
+                    {citationTarget?.paragraphIndex != null && (
+                      <span className="rounded-full bg-[#ecd8c6] px-2 py-0.5 font-mono text-[10px] text-[#6e3f23]">
+                        Paragraph {citationTarget.paragraphIndex + 1}
+                      </span>
+                    )}
+                    {citationTarget?.sectionTitle && (
+                      <span className="rounded-full bg-white/80 px-2 py-0.5 font-mono text-[10px] text-[#5c5345]">
+                        {citationTarget.sectionTitle}
+                      </span>
+                    )}
+                  </div>
+                  {citationTarget?.claimText && (
+                    <p className="m-0 break-words text-[11px] text-[#4f3422]">
+                      <strong>Supports claim:</strong> &ldquo;{citationTarget.claimText}&rdquo;
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onReturnFromCitation}
+                  className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#b85d38] px-3 py-1.5 font-medium text-white hover:bg-[#9c4c2b]"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  {citationReturnLabel}
+                </button>
+              </div>
+
+              {citationTarget?.excerpt && (
+                <blockquote className="m-0 rounded-lg border border-[#e4ccb9] bg-white/85 px-3 py-2 text-[11px] leading-relaxed text-[#3c3026]">
+                  &ldquo;{citationTarget.excerpt}&rdquo;
+                </blockquote>
+              )}
+
+              {citationTarget?.citations && citationTarget.citations.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="font-mono text-[10px] text-[#7b5237] uppercase">
+                    All claim passages ({citationTarget.citations.length}):
+                  </span>
+                  {citationTarget.citations.map((cit) => {
+                    const isActiveCit =
+                      cit.evidence_id === citationTarget.evidenceId ||
+                      (cit.page_number === currentPage &&
+                        cit.paragraph_index === citationTarget.paragraphIndex)
+                    return (
+                      <button
+                        key={cit.evidence_id}
+                        type="button"
+                        onClick={() =>
+                          onInspectPage(cit.page_number, {
+                            pageNumber: cit.page_number,
+                            evidenceId: cit.evidence_id,
+                            paragraphIndex: cit.paragraph_index,
+                            startOffset: cit.start_offset,
+                            endOffset: cit.end_offset,
+                            excerpt: cit.excerpt,
+                            claimText: citationTarget.claimText,
+                            sectionTitle:
+                              document.sections.find((s) => s.id === cit.section_id)?.title ??
+                              null,
+                            supportType: citationTarget.supportType,
+                            citations: citationTarget.citations,
+                          })
+                        }
+                        className={`cursor-pointer rounded-full border px-2 py-0.5 font-mono text-[10px] transition-colors ${
+                          isActiveCit
+                            ? 'border-[#9c4c2b] bg-[#b85d38] text-white'
+                            : 'border-[#d9c0ab] bg-white text-[#5c3d28] hover:border-[#b85d38]'
+                        }`}
+                      >
+                        Page {cit.page_number} · ¶{cit.paragraph_index + 1}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
             </div>
           )}
 
@@ -523,6 +602,7 @@ export function ClassroomView({
             <PageTextExplorer
               pages={document.pages}
               currentPage={currentPage}
+              highlightTarget={returnedFromCitation ? citationTarget : null}
               onSelectPage={onSelectPage}
             />
           </div>

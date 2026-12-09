@@ -1,20 +1,70 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { ChevronLeft, ChevronRight, FileWarning, Search } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { ChevronLeft, ChevronRight, FileWarning, Highlighter, Search } from 'lucide-react'
 import type { DocumentPage } from '../types/document'
+import type { CitationInspectionTarget } from '../types/qa'
 
 interface PageTextExplorerProps {
   pages: DocumentPage[]
   currentPage: number
+  highlightTarget?: CitationInspectionTarget | null
   onSelectPage: (pageNumber: number) => void
+}
+
+function resolveHighlightSpan(
+  pageText: string,
+  target: CitationInspectionTarget | null | undefined,
+  pageNumber: number,
+): { start: number; end: number } | null {
+  if (!target || target.pageNumber !== pageNumber || !pageText) return null
+
+  const { startOffset, endOffset, excerpt } = target
+  if (
+    startOffset != null &&
+    endOffset != null &&
+    startOffset >= 0 &&
+    endOffset > startOffset &&
+    endOffset <= pageText.length
+  ) {
+    return { start: startOffset, end: endOffset }
+  }
+
+  // Fallback substring resolution when offsets are absent or shifted
+  if (excerpt && excerpt.trim().length >= 8) {
+    const cleanNeedle = excerpt.replace(/\.{3}$|…$/, '').trim()
+    if (cleanNeedle.length >= 8) {
+      const lowerText = pageText.toLowerCase()
+      const idx = lowerText.indexOf(cleanNeedle.toLowerCase())
+      if (idx !== -1) {
+        return { start: idx, end: idx + cleanNeedle.length }
+      }
+      // Try shorter leading anchor (first ~48 chars)
+      const shortAnchor = cleanNeedle.slice(0, 48).trim()
+      if (shortAnchor.length >= 8) {
+        const idxShort = lowerText.indexOf(shortAnchor.toLowerCase())
+        if (idxShort !== -1) {
+          const lineEnd = pageText.indexOf('\n\n', idxShort)
+          const endPos =
+            lineEnd !== -1
+              ? Math.min(pageText.length, lineEnd)
+              : Math.min(pageText.length, idxShort + Math.max(shortAnchor.length, cleanNeedle.length))
+          return { start: idxShort, end: endPos }
+        }
+      }
+    }
+  }
+
+  return null
 }
 
 export function PageTextExplorer({
   pages,
   currentPage,
+  highlightTarget = null,
   onSelectPage,
 }: PageTextExplorerProps) {
   const [query, setQuery] = useState('')
   const [jumpInput, setJumpInput] = useState('')
+  const markRef = useRef<HTMLElement | null>(null)
 
   const activePage = useMemo(
     () => pages.find((page) => page.page_number === currentPage) ?? pages[0] ?? null,
@@ -26,6 +76,28 @@ export function PageTextExplorer({
     if (!trimmed) return []
     return pages.filter((page) => page.text.toLowerCase().includes(trimmed))
   }, [pages, query])
+
+  const highlightSpan = useMemo(
+    () =>
+      activePage
+        ? resolveHighlightSpan(activePage.text, highlightTarget, activePage.page_number)
+        : null,
+    [activePage, highlightTarget],
+  )
+
+  const highlightFallbackExcerpt = useMemo(() => {
+    if (!activePage || !highlightTarget || highlightTarget.pageNumber !== activePage.page_number) {
+      return ''
+    }
+    if (highlightSpan !== null) return ''
+    return highlightTarget.excerpt?.trim() ?? ''
+  }, [activePage, highlightTarget, highlightSpan])
+
+  useEffect(() => {
+    if (highlightSpan && markRef.current && typeof markRef.current.scrollIntoView === 'function') {
+      markRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    }
+  }, [highlightSpan])
 
   if (!activePage) {
     return (
@@ -50,7 +122,7 @@ export function PageTextExplorer({
   return (
     <section
       aria-label="Extracted Page Reader"
-      className="flex flex-col rounded-2xl border border-[#e3ddd0] bg-[#fcfbf7] p-5 shadow-[0_14px_38px_rgba(45,42,33,0.05)]"
+      className="flex min-w-0 flex-col rounded-2xl border border-[#e3ddd0] bg-[#fcfbf7] p-5 shadow-[0_14px_38px_rgba(45,42,33,0.05)]"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#ece7dc] pb-3.5">
         <div>
@@ -73,6 +145,12 @@ export function PageTextExplorer({
                   ? 'Text extracted'
                   : 'Blank / Empty page'}
             </span>
+            {highlightSpan && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#f7dfab] px-2 py-0.5 font-mono text-[10px] text-[#6e4613]">
+                <Highlighter className="h-3 w-3" />
+                Evidence highlighted
+              </span>
+            )}
           </div>
           <p className="mt-1 mb-0 font-mono text-[11px] text-[#787c70]">
             {activePage.word_count.toLocaleString()} words ·{' '}
@@ -164,6 +242,15 @@ export function PageTextExplorer({
         )}
       </div>
 
+      {highlightFallbackExcerpt && (
+        <div className="mt-3 rounded-xl border border-[#e7d8c2] bg-[#faf3e6] px-3.5 py-2.5 text-xs text-[#5a4229]">
+          <span className="block font-mono text-[10px] text-[#9b5b2a] uppercase">
+            Verified Excerpt (exact offset unavailable after formatting)
+          </span>
+          <p className="mt-1 mb-0 break-words leading-relaxed">{highlightFallbackExcerpt}</p>
+        </div>
+      )}
+
       <article className="whiteboard-surface mt-3 min-h-[260px] max-h-[480px] overflow-y-auto rounded-xl border border-[#e7e2d5] p-5">
         {needsOcr && !hasText ? (
           <div className="flex flex-col items-center justify-center py-10 text-center">
@@ -178,7 +265,21 @@ export function PageTextExplorer({
           </div>
         ) : activePage.text ? (
           <pre className="m-0 whitespace-pre-wrap break-words font-sans text-[13px] leading-relaxed text-[#2d3129]">
-            {activePage.text}
+            {highlightSpan ? (
+              <>
+                {activePage.text.slice(0, highlightSpan.start)}
+                <mark
+                  ref={markRef}
+                  data-testid="evidence-highlight"
+                  className="rounded bg-[#f7dfab] px-0.5 text-[#1f241d] ring-1 ring-[#d9a648]"
+                >
+                  {activePage.text.slice(highlightSpan.start, highlightSpan.end)}
+                </mark>
+                {activePage.text.slice(highlightSpan.end)}
+              </>
+            ) : (
+              activePage.text
+            )}
           </pre>
         ) : (
           <div className="flex flex-col items-center justify-center py-10 text-center">

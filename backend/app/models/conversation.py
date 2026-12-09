@@ -6,6 +6,8 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.models.lesson import SourceReference, assert_safe_strings, assert_safe_text
 from app.models.qa import (
+    EvidenceStatus,
+    GroundedClaim,
     GroundedConcept,
     GroundedEquation,
     GroundedExample,
@@ -77,8 +79,11 @@ class TutorStructuredMessage(BaseModel):
     """Validated structured tutor payload stored with assistant conversation messages."""
 
     grounding_status: GroundingStatus
+    evidence_status: EvidenceStatus = "strong_support"
+    evidence_status_explanation: str = ""
     teaching_mode: TeachingMode = "step_by_step"
     main_explanation: str = Field(min_length=1)
+    claims: list[GroundedClaim] = Field(default_factory=list)
     steps: list[str] = Field(default_factory=list)
     supplementary_explanation: str = ""
     document_evidence_summary: str = ""
@@ -98,6 +103,7 @@ class TutorStructuredMessage(BaseModel):
     @model_validator(mode="after")
     def validate_safety(self) -> "TutorStructuredMessage":
         assert_safe_text(self.main_explanation, "tutor.main_explanation")
+        assert_safe_text(self.evidence_status_explanation, "tutor.evidence_status_explanation")
         assert_safe_strings(self.steps, "tutor.steps")
         assert_safe_text(self.supplementary_explanation, "tutor.supplementary_explanation")
         assert_safe_text(self.document_evidence_summary, "tutor.document_evidence_summary")

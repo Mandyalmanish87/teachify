@@ -40,7 +40,7 @@ def _default_conversation_title(doc_title: str, lesson_title: str = "") -> str:
 
 
 def _summarize_assistant_turn(msg: ConversationMessage) -> str:
-    """Render concise assistant turn (including numbered steps/equations) for bounded context."""
+    """Render concise assistant turn (steps, equations, and verified evidence IDs) for follow-up context."""
     parts = [msg.content.strip()]
     if msg.structured_response:
         st = msg.structured_response
@@ -50,14 +50,25 @@ def _summarize_assistant_turn(msg: ConversationMessage) -> str:
         if st.equations:
             eq_str = "; ".join(f"{e.label}: {e.latex}" for e in st.equations[:3])
             parts.append(f"[Equations: {eq_str}]")
+        if st.claims:
+            ev_notes = "; ".join(
+                f"{','.join(cl.evidence_ids)}: {cl.claim_text[:90]}"
+                for cl in st.claims[:3]
+                if cl.evidence_ids
+            )
+            if ev_notes:
+                parts.append(f"[Cited Passages: {ev_notes}]")
     return "\n".join(p for p in parts if p)
 
 
 def _to_structured_tutor_message(answer: GroundedAnswerResponse) -> TutorStructuredMessage:
     return TutorStructuredMessage(
         grounding_status=answer.grounding_status,
+        evidence_status=answer.evidence_status,
+        evidence_status_explanation=answer.evidence_status_explanation,
         teaching_mode=answer.teaching_mode,
         main_explanation=answer.main_explanation,
+        claims=answer.claims,
         steps=answer.steps,
         supplementary_explanation=answer.supplementary_explanation,
         document_evidence_summary=answer.document_evidence_summary,

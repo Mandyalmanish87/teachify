@@ -54,6 +54,7 @@ import type {
   LessonPreferences,
   LessonSummary,
 } from './types/lesson'
+import type { CitationInspectionTarget } from './types/qa'
 
 function describeLessonError(err: unknown): LessonErrorInfo {
   const fallbackMessage =
@@ -156,6 +157,7 @@ export default function App() {
   const [extractingDocument, setExtractingDocument] = useState(false)
   const [extractError, setExtractError] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
+  const [citationTarget, setCitationTarget] = useState<CitationInspectionTarget | null>(null)
   const [returnedFromCitation, setReturnedFromCitation] = useState(false)
   const [citationReturnTab, setCitationReturnTab] = useState<ClassroomSubTab>('whiteboard')
 
@@ -569,9 +571,13 @@ export default function App() {
     }
   }
 
-  function handleInspectCitedPage(pageNumber: number) {
+  function handleInspectCitedPage(
+    pageNumber: number,
+    target?: CitationInspectionTarget,
+  ) {
     setCitationReturnTab(classroomTab === 'knowledge' ? 'knowledge' : 'whiteboard')
     setCurrentPage(pageNumber)
+    setCitationTarget(target ?? { pageNumber })
     setClassroomTab('source')
     setReturnedFromCitation(true)
   }
@@ -752,6 +758,7 @@ export default function App() {
             selectedTopicId={selectedTopicId}
             subTab={classroomTab}
             currentPage={currentPage}
+            citationTarget={citationTarget}
             returnedFromCitation={returnedFromCitation}
             citationReturnLabel={
               citationReturnTab === 'knowledge' ? 'Back to Knowledge' : 'Back to Whiteboard'
@@ -773,7 +780,10 @@ export default function App() {
             onOpenLibrary={() => setActiveView('library')}
             onChangeSubTab={(tab) => {
               setClassroomTab(tab)
-              if (tab !== 'source') setReturnedFromCitation(false)
+              if (tab !== 'source') {
+                setReturnedFromCitation(false)
+                setCitationTarget(null)
+              }
             }}
             onSelectTopic={setSelectedTopicId}
             onSelectSavedLesson={(id) => void handleSelectSavedLesson(id)}
@@ -792,6 +802,7 @@ export default function App() {
             onReturnFromCitation={() => {
               setClassroomTab(citationReturnTab)
               setReturnedFromCitation(false)
+              setCitationTarget(null)
             }}
           />
         )}

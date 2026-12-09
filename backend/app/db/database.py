@@ -408,6 +408,33 @@ CREATE INDEX IF NOT EXISTS idx_conversations_doc_updated
 
 CREATE INDEX IF NOT EXISTS idx_conv_messages_seq
     ON conversation_messages(conversation_id, sequence_number ASC);
+
+CREATE TABLE IF NOT EXISTS document_evidence_units (
+    evidence_id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    page_number INTEGER NOT NULL,
+    paragraph_index INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    start_offset INTEGER NOT NULL,
+    end_offset INTEGER NOT NULL,
+    section_id TEXT,
+    extraction_version TEXT NOT NULL,
+    evidence_index_version TEXT NOT NULL DEFAULT '1.0',
+    UNIQUE(document_id, page_number, paragraph_index)
+);
+
+CREATE TABLE IF NOT EXISTS document_evidence_index_state (
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    extraction_version TEXT NOT NULL,
+    evidence_index_version TEXT NOT NULL DEFAULT '1.0',
+    unit_count INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'completed',
+    error_detail TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_evidence_doc_page_para
+    ON document_evidence_units(document_id, page_number ASC, paragraph_index ASC);
 """
 
 

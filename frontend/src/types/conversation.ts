@@ -1,5 +1,7 @@
 import type { SourceReference } from './lesson'
 import type {
+  EvidenceStatus,
+  GroundedClaim,
   GroundedConcept,
   GroundedEquation,
   GroundedExample,
@@ -12,8 +14,11 @@ export type ConversationStatus = 'active' | 'archived'
 
 export interface TutorStructuredMessage {
   grounding_status: GroundingStatus
+  evidence_status?: EvidenceStatus
+  evidence_status_explanation?: string
   teaching_mode: TeachingMode
   main_explanation: string
+  claims?: GroundedClaim[]
   steps: string[]
   supplementary_explanation: string
   document_evidence_summary: string

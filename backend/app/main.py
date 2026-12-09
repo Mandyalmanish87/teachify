@@ -12,6 +12,7 @@ from app.db.conversation_repository import ConversationRepository
 from app.db.curriculum_repository import CurriculumRepository
 from app.db.database import init_db
 from app.db.document_repository import DocumentRepository
+from app.db.evidence_repository import EvidenceRepository
 from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lesson_repository import LessonRepository
 from app.providers.base import AIProvider
@@ -40,11 +41,15 @@ def create_app(
         init_db(db_path)
 
         doc_repository = DocumentRepository(db_path=db_path)
+        evidence_repo = EvidenceRepository(db_path=db_path)
+        knowledge_repo = KnowledgeRepository(db_path=db_path)
         doc_service = DocumentService(settings=resolved_settings, repository=doc_repository)
 
         lesson_repository = LessonRepository(db_path=db_path)
         context_builder = DocumentContextBuilder(
             repository=doc_repository,
+            evidence_repository=evidence_repo,
+            knowledge_repository=knowledge_repo,
             default_max_chars=resolved_settings.lesson_context_max_chars,
             default_max_pages=resolved_settings.lesson_context_max_pages,
         )
@@ -61,7 +66,6 @@ def create_app(
             document_repository=doc_repository,
             lesson_repository=lesson_repository,
         )
-        knowledge_repo = KnowledgeRepository(db_path=db_path)
         doc_understanding = DocumentUnderstandingService(
             ai_provider=resolved_provider,
             document_repository=doc_repository,
@@ -96,6 +100,7 @@ def create_app(
         application.state.curriculum_planner_service = curriculum_planner
         application.state.conversation_repository = conv_repo
         application.state.conversation_tutor_service = conv_tutor
+        application.state.evidence_repository = evidence_repo
         yield
 
     application = FastAPI(

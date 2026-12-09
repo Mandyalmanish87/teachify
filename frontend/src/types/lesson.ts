@@ -3,6 +3,10 @@ export interface SourceReference {
   page_number: number
   section_id: string | null
   quote_snippet: string
+  evidence_id?: string | null
+  paragraph_index?: number | null
+  start_offset?: number | null
+  end_offset?: number | null
 }
 
 export interface LearningObjective {

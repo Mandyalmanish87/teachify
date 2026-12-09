@@ -14,6 +14,8 @@ from app.models.lesson import (
 
 TeachingMode = Literal["explain_simply", "step_by_step", "deep_dive", "exam_prep"]
 GroundingStatus = Literal["grounded", "partially_grounded", "insufficient_source"]
+EvidenceStatus = Literal["strong_support", "partial_support", "supplementary", "insufficient_source"]
+ClaimSupportType = Literal["direct_pdf", "inferred_from_pdf", "supplementary", "insufficient_source"]
 
 
 class ConversationTurn(BaseModel):
@@ -92,8 +94,60 @@ class GroundedExample(BaseModel):
         return self
 
 
+class EvidenceCitation(BaseModel):
+    """Server-verified citation resolving directly to a persisted PDF evidence passage."""
+
+    evidence_id: str = Field(min_length=1)
+    document_id: str = Field(min_length=1)
+    page_number: int = Field(ge=1)
+    paragraph_index: int = Field(ge=0)
+    section_id: str | None = None
+    start_offset: int = Field(ge=0)
+    end_offset: int = Field(ge=1)
+    excerpt: str = Field(default="", max_length=320)
+
+    @model_validator(mode="after")
+    def validate_safety(self) -> "EvidenceCitation":
+        assert_safe_text(self.excerpt, "evidence_citation.excerpt")
+        return self
+
+
+class GroundedClaim(BaseModel):
+    """Claim-level verification unit separating PDF-proven statements from supplementary notes."""
+
+    claim_id: str = Field(min_length=1)
+    claim_text: str = Field(min_length=1)
+    support_type: ClaimSupportType
+    evidence_status: EvidenceStatus
+    evidence_ids: list[str] = Field(default_factory=list)
+    citations: list[EvidenceCitation] = Field(default_factory=list)
+    supplementary_note: str = ""
+    warning: str = ""
+
+    @model_validator(mode="after")
+    def validate_safety(self) -> "GroundedClaim":
+        assert_safe_text(self.claim_text, "grounded_claim.claim_text")
+        assert_safe_text(self.supplementary_note, "grounded_claim.supplementary_note")
+        assert_safe_text(self.warning, "grounded_claim.warning")
+        return self
+
+
+class RetrievedEvidenceSummary(BaseModel):
+    """Transparent summary of one retrieved evidence passage and its deterministic ranking reasons."""
+
+    evidence_id: str
+    page_number: int = Field(ge=1)
+    paragraph_index: int = Field(ge=0)
+    section_id: str | None = None
+    start_offset: int = Field(ge=0)
+    end_offset: int = Field(ge=1)
+    excerpt: str
+    score: float = 0.0
+    score_reasons: list[str] = Field(default_factory=list)
+
+
 class RetrievalDiagnostics(BaseModel):
-    """Transparent telemetry on what extracted SQLite pages were retrieved and searched."""
+    """Transparent telemetry on what extracted SQLite pages and evidence units were retrieved."""
 
     total_pages: int = Field(ge=1)
     text_pages_searched: int = Field(ge=0)
@@ -104,6 +158,9 @@ class RetrievalDiagnostics(BaseModel):
     context_chars: int = Field(default=0, ge=0)
     truncated: bool = False
     has_relevant_matches: bool = False
+    retrieved_evidence: list[RetrievedEvidenceSummary] = Field(default_factory=list)
+    knowledge_matches: list[str] = Field(default_factory=list)
+    retrieval_strategy: str = "hybrid_passage_kg"
 
 
 class ContextPagePreview(BaseModel):
@@ -144,8 +201,11 @@ class GroundedAnswerResponse(BaseModel):
     document_title: str
     question: str
     grounding_status: GroundingStatus
+    evidence_status: EvidenceStatus = "strong_support"
+    evidence_status_explanation: str = ""
     teaching_mode: TeachingMode = "step_by_step"
     main_explanation: str = Field(min_length=1)
+    claims: list[GroundedClaim] = Field(default_factory=list)
     steps: list[str] = Field(default_factory=list)
     supplementary_explanation: str = ""
     document_evidence_summary: str = ""
@@ -168,6 +228,7 @@ class GroundedAnswerResponse(BaseModel):
     @model_validator(mode="after")
     def validate_safety(self) -> "GroundedAnswerResponse":
         assert_safe_text(self.main_explanation, "main_explanation")
+        assert_safe_text(self.evidence_status_explanation, "evidence_status_explanation")
         assert_safe_strings(self.steps, "steps")
         assert_safe_text(self.supplementary_explanation, "supplementary_explanation")
         assert_safe_text(self.document_evidence_summary, "document_evidence_summary")

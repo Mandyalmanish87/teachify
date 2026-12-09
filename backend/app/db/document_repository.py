@@ -4,6 +4,7 @@ from pathlib import Path
 import sqlite3
 
 from app.db.database import get_connection
+from app.db.evidence_repository import save_document_evidence_in_conn
 from app.models.document import (
     DocumentDetail,
     DocumentExtractionInfo,
@@ -13,6 +14,8 @@ from app.models.document import (
     DocumentSection,
     DocumentSummary,
 )
+from app.models.evidence import CURRENT_EVIDENCE_INDEX_VERSION
+from app.services.evidence_indexer import build_page_evidence_units
 
 
 class DocumentRepository:
@@ -110,7 +113,14 @@ class DocumentRepository:
                     created_at,
                 ),
             )
-            self._insert_pages_and_sections(conn, document_id, pages, sections)
+            self._insert_pages_and_sections(
+                conn,
+                document_id,
+                pages,
+                sections,
+                extraction_version=extractor_version,
+                updated_at=effective_extracted_at,
+            )
 
     def replace_extraction(
         self,
@@ -179,7 +189,14 @@ class DocumentRepository:
                 return
             conn.execute("DELETE FROM document_pages WHERE document_id = ?", (document_id,))
             conn.execute("DELETE FROM document_sections WHERE document_id = ?", (document_id,))
-            self._insert_pages_and_sections(conn, document_id, pages, sections)
+            self._insert_pages_and_sections(
+                conn,
+                document_id,
+                pages,
+                sections,
+                extraction_version=extractor_version,
+                updated_at=extracted_at,
+            )
 
     def update_extraction_status(
         self,
@@ -217,6 +234,9 @@ class DocumentRepository:
         document_id: str,
         pages: list[DocumentPage],
         sections: list[DocumentSection],
+        *,
+        extraction_version: str = "2.0",
+        updated_at: str = "",
     ) -> None:
         conn.executemany(
             """
@@ -259,6 +279,25 @@ class DocumentRepository:
                 )
                 for section in sections
             ],
+        )
+        evidence_units = []
+        for page in sorted(pages, key=lambda item: item.page_number):
+            evidence_units.extend(
+                build_page_evidence_units(
+                    document_id=document_id,
+                    page=page,
+                    sections=sections,
+                    extraction_version=extraction_version,
+                    evidence_index_version=CURRENT_EVIDENCE_INDEX_VERSION,
+                )
+            )
+        save_document_evidence_in_conn(
+            conn,
+            document_id=document_id,
+            units=evidence_units,
+            extraction_version=extraction_version,
+            evidence_index_version=CURRENT_EVIDENCE_INDEX_VERSION,
+            updated_at=updated_at or None,
         )
 
     def list_documents(self) -> list[DocumentSummary]:

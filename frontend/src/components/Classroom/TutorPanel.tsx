@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import {
   AlertCircle,
+  AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Compass,
+  FileSearch,
   Lightbulb,
   Loader2,
   MessageSquarePlus,
@@ -35,8 +39,12 @@ import type {
 import type { DocumentDetail, DocumentSection } from '../../types/document'
 import type { LessonPlan, LessonTopic, SourceReference } from '../../types/lesson'
 import type {
+  CitationInspectionTarget,
+  ClaimSupportType,
   ConversationTurn,
+  EvidenceStatus,
   GroundedAnswerResponse,
+  GroundedClaim,
   TeachingMode,
 } from '../../types/qa'
 import { SourceRefList } from '../LessonPlanner/SourceRefList'
@@ -53,7 +61,7 @@ interface TutorPanelProps {
   generating: boolean
   onSelectTopic: (topicId: string) => void
   onSelectStep: (index: number) => void
-  onInspectPage: (pageNumber: number) => void
+  onInspectPage: (pageNumber: number, target?: CitationInspectionTarget) => void
   onFocusRegenerate: (question: string) => Promise<void>
 }
 
@@ -72,13 +80,195 @@ function makeClientRequestId(): string {
   return `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
 }
 
+function evidenceStatusBadge(
+  evidenceStatus: EvidenceStatus | undefined,
+  groundingStatus: TutorStructuredMessage['grounding_status'],
+): { label: string; badgeClass: string } {
+  if (evidenceStatus === 'strong_support') {
+    return { label: 'Strong Source Support', badgeClass: 'bg-[#e6f0e6] text-[#2e5831]' }
+  }
+  if (evidenceStatus === 'partial_support') {
+    return { label: 'Partial Source Support', badgeClass: 'bg-[#faf0df] text-[#84531d]' }
+  }
+  if (evidenceStatus === 'supplementary') {
+    return { label: 'Supplementary Explanation', badgeClass: 'bg-[#f4efe4] text-[#6d4f2a]' }
+  }
+  if (evidenceStatus === 'insufficient_source') {
+    return { label: 'Insufficient Source', badgeClass: 'bg-[#f4ece4] text-[#7a4b2b]' }
+  }
+  // Legacy fallback when evidence_status is omitted
+  if (groundingStatus === 'grounded') {
+    return { label: 'Grounded in PDF', badgeClass: 'bg-[#e6f0e6] text-[#2e5831]' }
+  }
+  if (groundingStatus === 'partially_grounded') {
+    return { label: 'Partially Grounded', badgeClass: 'bg-[#faf0df] text-[#84531d]' }
+  }
+  return { label: 'Not Found in PDF', badgeClass: 'bg-[#f4ece4] text-[#7a4b2b]' }
+}
+
+function claimSupportBadge(supportType: ClaimSupportType): { label: string; badgeClass: string } {
+  if (supportType === 'direct_pdf') {
+    return { label: 'Direct PDF Evidence', badgeClass: 'bg-[#e6f0e6] text-[#2e5831]' }
+  }
+  if (supportType === 'inferred_from_pdf') {
+    return { label: 'Inferred from PDF', badgeClass: 'bg-[#faf0df] text-[#84531d]' }
+  }
+  if (supportType === 'supplementary') {
+    return { label: 'Supplementary Explanation', badgeClass: 'bg-[#f4efe4] text-[#6d4f2a]' }
+  }
+  return { label: 'Insufficient Source', badgeClass: 'bg-[#fbefed] text-[#8f2e24]' }
+}
+
+function ClaimEvidenceRow({
+  claim,
+  sections,
+  onInspectPage,
+}: {
+  claim: GroundedClaim
+  sections: DocumentSection[]
+  onInspectPage: (pageNumber: number, target?: CitationInspectionTarget) => void
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const badge = claimSupportBadge(claim.support_type)
+  const sectionLookup = useMemo(
+    () => new Map(sections.map((s) => [s.id, s.title])),
+    [sections],
+  )
+
+  return (
+    <li className="rounded-lg border border-[#e3ddd0] bg-white px-3 py-2 text-[11px]">
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <span className={`inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[9px] ${badge.badgeClass}`}>
+          {badge.label}
+        </span>
+
+        {claim.citations.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setExpanded((prev) => !prev)}
+            className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#dfd8c8] bg-[#f8f6f0] px-2 py-0.5 font-mono text-[9px] text-[#5c5345] hover:border-[#b85d38] hover:text-[#1f241d]"
+          >
+            <FileSearch className="h-2.5 w-2.5 text-[#a45d40]" />
+            <span>
+              {expanded
+                ? 'Hide excerpts'
+                : `View evidence (${claim.citations.length})`}
+            </span>
+            {expanded ? (
+              <ChevronUp className="h-2.5 w-2.5" />
+            ) : (
+              <ChevronDown className="h-2.5 w-2.5" />
+            )}
+          </button>
+        )}
+      </div>
+
+      <p className="mt-1.5 mb-0 leading-relaxed text-[#1f241d]">{claim.claim_text}</p>
+
+      {claim.supplementary_note && (
+        <p className="mt-1 mb-0 text-[10px] leading-relaxed text-[#6b5031]">
+          <em>Note:</em> {claim.supplementary_note}
+        </p>
+      )}
+
+      {claim.warning && (
+        <div className="mt-1.5 flex items-start gap-1.5 rounded border border-[#ebd7b8] bg-[#faf3e6] px-2 py-1 text-[10px] text-[#7a4b1f]">
+          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-[#b06d27]" />
+          <span>{claim.warning}</span>
+        </div>
+      )}
+
+      {claim.citations.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+          {claim.citations.map((cit) => {
+            const secTitle = cit.section_id ? sectionLookup.get(cit.section_id) : undefined
+            return (
+              <button
+                key={cit.evidence_id}
+                type="button"
+                onClick={() =>
+                  onInspectPage(cit.page_number, {
+                    pageNumber: cit.page_number,
+                    evidenceId: cit.evidence_id,
+                    paragraphIndex: cit.paragraph_index,
+                    startOffset: cit.start_offset,
+                    endOffset: cit.end_offset,
+                    excerpt: cit.excerpt,
+                    claimText: claim.claim_text,
+                    sectionTitle: secTitle ?? null,
+                    supportType: claim.support_type,
+                    citations: claim.citations,
+                  })
+                }
+                title={cit.excerpt}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#d9d2c3] bg-[#f4efe4] px-2 py-0.5 font-mono text-[9px] text-[#5c5345] hover:border-[#b85d38] hover:text-[#7c3d23]"
+              >
+                <span>
+                  Inspect Page {cit.page_number} · ¶{cit.paragraph_index + 1}
+                </span>
+                {secTitle && (
+                  <span className="max-w-[110px] truncate text-[#7b7466]">· {secTitle}</span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      {expanded && claim.citations.length > 0 && (
+        <div className="mt-2 space-y-1.5 border-t border-[#eeeae0] pt-2">
+          {claim.citations.map((cit) => {
+            const secTitle = cit.section_id ? sectionLookup.get(cit.section_id) : undefined
+            return (
+              <div
+                key={`excerpt-${cit.evidence_id}`}
+                className="rounded border border-[#e6e0d2] bg-[#fcfbf7] px-2.5 py-1.5 text-[10px] text-[#3c4037]"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[9px] text-[#7a7e72]">
+                  <span>
+                    Page {cit.page_number} · Paragraph {cit.paragraph_index + 1}
+                    {secTitle ? ` · ${secTitle}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onInspectPage(cit.page_number, {
+                        pageNumber: cit.page_number,
+                        evidenceId: cit.evidence_id,
+                        paragraphIndex: cit.paragraph_index,
+                        startOffset: cit.start_offset,
+                        endOffset: cit.end_offset,
+                        excerpt: cit.excerpt,
+                        claimText: claim.claim_text,
+                        sectionTitle: secTitle ?? null,
+                        supportType: claim.support_type,
+                        citations: claim.citations,
+                      })
+                    }
+                    className="cursor-pointer font-medium text-[#b85d38] underline hover:text-[#8f4224]"
+                  >
+                    Highlight in PDF
+                  </button>
+                </div>
+                <blockquote className="mt-1 mb-0 border-l-2 border-[#d9c4af] pl-2 leading-relaxed text-[#2d3129]">
+                  {cit.excerpt}
+                </blockquote>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </li>
+  )
+}
+
 interface TutorBubbleProps {
   structured: TutorStructuredMessage
   citations: SourceReference[]
   sections: DocumentSection[]
   isLatest: boolean
   askingAI: boolean
-  onInspectPage: (pageNumber: number) => void
+  onInspectPage: (pageNumber: number, target?: CitationInspectionTarget) => void
   onFollowUpClick: (suggestion: string) => void
   onRegenerate?: () => void
 }
@@ -93,8 +283,15 @@ function TutorResponseCard({
   onFollowUpClick,
   onRegenerate,
 }: TutorBubbleProps) {
+  const [showPassages, setShowPassages] = useState(false)
   const retrievedPages = structured.retrieval?.pages_retrieved ?? []
+  const retrievedEvidence = structured.retrieval?.retrieved_evidence ?? []
+  const knowledgeMatches = structured.retrieval?.knowledge_matches ?? []
   const resolvedMode = structured.teaching_mode ?? 'step_by_step'
+  const statusInfo = evidenceStatusBadge(
+    structured.evidence_status,
+    structured.grounding_status,
+  )
 
   return (
     <div
@@ -105,20 +302,10 @@ function TutorResponseCard({
       <div className="flex flex-wrap items-center justify-between gap-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <span
-            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] ${
-              structured.grounding_status === 'grounded'
-                ? 'bg-[#e6f0e6] text-[#2e5831]'
-                : structured.grounding_status === 'partially_grounded'
-                  ? 'bg-[#faf0df] text-[#84531d]'
-                  : 'bg-[#f4ece4] text-[#7a4b2b]'
-            }`}
+            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] ${statusInfo.badgeClass}`}
           >
             <CheckCircle2 className="h-3 w-3" />
-            {structured.grounding_status === 'grounded'
-              ? 'Grounded in PDF'
-              : structured.grounding_status === 'partially_grounded'
-                ? 'Partially Grounded'
-                : 'Not Found in PDF'}
+            {statusInfo.label}
           </span>
 
           <span className="rounded-full border border-[#dfd8c8] bg-white px-2 py-0.5 font-mono text-[10px] text-[#5c6155]">
@@ -132,6 +319,12 @@ function TutorResponseCard({
             : '0 matching pages'}
         </span>
       </div>
+
+      {structured.evidence_status_explanation && (
+        <p className="m-0 text-[10px] leading-snug text-[#686c60]">
+          {structured.evidence_status_explanation}
+        </p>
+      )}
 
       {structured.follow_up_resolution && (
         <p className="m-0 font-mono text-[10px] text-[#6d7064]">
@@ -149,6 +342,24 @@ function TutorResponseCard({
             </p>
           ))}
       </div>
+
+      {structured.claims && structured.claims.length > 0 && (
+        <div className="space-y-1.5 pt-0.5">
+          <span className="block font-mono text-[9px] text-[#787c70] uppercase">
+            Claim-by-Claim Verification
+          </span>
+          <ul className="m-0 list-none space-y-1.5 pl-0">
+            {structured.claims.map((claim) => (
+              <ClaimEvidenceRow
+                key={claim.claim_id}
+                claim={claim}
+                sections={sections}
+                onInspectPage={onInspectPage}
+              />
+            ))}
+          </ul>
+        </div>
+      )}
 
       {structured.steps && structured.steps.length > 0 && (
         <ol className="m-0 list-decimal space-y-1 rounded-lg border border-[#e3ddd0] bg-white px-5 py-2.5 text-[11px] leading-relaxed text-[#262b23]">
@@ -228,13 +439,74 @@ function TutorResponseCard({
         </div>
       )}
 
-      {citations.length > 0 && (
-        <div className="pt-0.5">
-          <SourceRefList
-            refs={citations}
-            sections={sections}
-            onInspectPage={onInspectPage}
-          />
+      {(citations.length > 0 || retrievedEvidence.length > 0) && (
+        <div className="space-y-1.5 pt-0.5">
+          {citations.length > 0 && (
+            <SourceRefList
+              refs={citations}
+              sections={sections}
+              onInspectPage={onInspectPage}
+            />
+          )}
+
+          {retrievedEvidence.length > 0 && (
+            <div>
+              <button
+                type="button"
+                onClick={() => setShowPassages((prev) => !prev)}
+                className="inline-flex cursor-pointer items-center gap-1 font-mono text-[10px] text-[#696d61] hover:text-[#b85d38]"
+              >
+                <FileSearch className="h-3 w-3" />
+                <span>
+                  {showPassages
+                    ? 'Hide retrieved source passages'
+                    : `Source explorer (${retrievedEvidence.length} retrieved passages)`}
+                </span>
+              </button>
+
+              {showPassages && (
+                <div className="mt-1.5 space-y-1.5 rounded-lg border border-[#e3ddd0] bg-white p-2.5 text-[10px]">
+                  {knowledgeMatches.length > 0 && (
+                    <p className="m-0 font-mono text-[9px] text-[#436b4f]">
+                      Knowledge matches: {knowledgeMatches.join(' · ')}
+                    </p>
+                  )}
+                  {retrievedEvidence.map((ev) => (
+                    <div
+                      key={ev.evidence_id}
+                      className="rounded border border-[#ebe6da] bg-[#f8f6f0] px-2.5 py-1.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[9px] text-[#787c70]">
+                        <span>
+                          Page {ev.page_number} · ¶{ev.paragraph_index + 1}
+                          {ev.score_reasons.length > 0
+                            ? ` · ${ev.score_reasons.slice(0, 2).join(', ')}`
+                            : ''}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onInspectPage(ev.page_number, {
+                              pageNumber: ev.page_number,
+                              evidenceId: ev.evidence_id,
+                              paragraphIndex: ev.paragraph_index,
+                              startOffset: ev.start_offset,
+                              endOffset: ev.end_offset,
+                              excerpt: ev.excerpt,
+                            })
+                          }
+                          className="cursor-pointer font-medium text-[#b85d38] underline hover:text-[#8f4224]"
+                        >
+                          Open passage
+                        </button>
+                      </div>
+                      <p className="mt-1 mb-0 leading-relaxed text-[#3c4037]">{ev.excerpt}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -649,8 +921,11 @@ export function TutorPanel({
     if (!legacyAnswer) return null
     return {
       grounding_status: legacyAnswer.grounding_status,
+      evidence_status: legacyAnswer.evidence_status,
+      evidence_status_explanation: legacyAnswer.evidence_status_explanation,
       teaching_mode: legacyAnswer.teaching_mode ?? teachingMode,
       main_explanation: legacyAnswer.main_explanation,
+      claims: legacyAnswer.claims ?? [],
       steps: legacyAnswer.steps ?? [],
       supplementary_explanation: legacyAnswer.supplementary_explanation,
       document_evidence_summary: legacyAnswer.document_evidence_summary,

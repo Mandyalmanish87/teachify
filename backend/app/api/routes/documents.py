@@ -2,7 +2,8 @@
 
 from fastapi import APIRouter, Body, Depends, File, Query, UploadFile, status
 
-from app.api.dependencies import get_document_service
+from app.api.dependencies import get_document_service, get_evidence_repository
+from app.db.evidence_repository import EvidenceRepository
 from app.models.document import (
     DocumentDeleteResponse,
     DocumentDetail,
@@ -13,6 +14,7 @@ from app.models.document import (
     DocumentPagesResponse,
     DocumentSummary,
 )
+from app.models.evidence import DocumentEvidenceIndexInfo, DocumentEvidenceResponse
 from app.services.document_service import DocumentService
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -93,6 +95,47 @@ def get_document_outline(
 ) -> DocumentOutlineResponse:
     """Fetch detected chapters and sections with verified vs heuristic provenance."""
     return service.get_outline(document_id)
+
+
+@router.get("/{document_id}/evidence", response_model=DocumentEvidenceResponse)
+def list_document_evidence(
+    document_id: str,
+    page_number: int | None = Query(default=None, ge=1),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=200, ge=1, le=500),
+    doc_service: DocumentService = Depends(get_document_service),
+    evidence_repo: EvidenceRepository = Depends(get_evidence_repository),
+) -> DocumentEvidenceResponse:
+    """Fetch persisted paragraph-level evidence passages (indexing deterministically if needed)."""
+    doc = doc_service.get_document(document_id)
+    all_units, info = evidence_repo.ensure_indexed(doc)
+    filtered = (
+        [u for u in all_units if u.page_number == page_number]
+        if page_number is not None
+        else all_units
+    )
+    sliced = filtered[offset : offset + limit]
+    return DocumentEvidenceResponse(
+        document_id=document_id,
+        page_number=page_number,
+        total_units=len(filtered),
+        extraction_version=info.extraction_version,
+        evidence_index_version=info.evidence_index_version,
+        units=sliced,
+    )
+
+
+@router.post("/{document_id}/evidence/reindex", response_model=DocumentEvidenceIndexInfo)
+def reindex_document_evidence(
+    document_id: str,
+    force: bool = Query(default=True),
+    doc_service: DocumentService = Depends(get_document_service),
+    evidence_repo: EvidenceRepository = Depends(get_evidence_repository),
+) -> DocumentEvidenceIndexInfo:
+    """Deterministically rebuild or verify the paragraph evidence index for a document."""
+    doc = doc_service.get_document(document_id)
+    _, info = evidence_repo.ensure_indexed(doc, force=force)
+    return info
 
 
 @router.delete("/{document_id}", response_model=DocumentDeleteResponse)
