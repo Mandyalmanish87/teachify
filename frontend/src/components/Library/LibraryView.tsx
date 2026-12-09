@@ -29,6 +29,7 @@ interface LibraryViewProps {
   onUpload: (file: File) => Promise<DocumentDetail | null>
   onDismissUploadSuccess: () => void
   onOpenSourcePages: (documentId: string) => void
+  onOpenKnowledge?: (documentId: string) => void
   onOpenDocumentClassroom: (documentId: string) => void
   onOpenLesson: (documentId: string, lessonId: string) => void
   onDeleteDocument: (documentId: string) => void
@@ -48,6 +49,7 @@ export function LibraryView({
   onUpload,
   onDismissUploadSuccess,
   onOpenSourcePages,
+  onOpenKnowledge,
   onOpenDocumentClassroom,
   onOpenLesson,
   onDeleteDocument,
@@ -262,6 +264,16 @@ export function LibraryView({
                         <BookOpenText className="h-3.5 w-3.5 text-[#436b4f]" />
                         <span>Read Pages</span>
                       </button>
+
+                      {onOpenKnowledge && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenKnowledge(doc.document_id)}
+                          className="inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#ded8ca] bg-[#f6f3eb] px-3 py-2 text-xs font-medium text-[#2d3129] hover:border-[#b85d38]/60 hover:bg-[#f6ece3]"
+                        >
+                          <span>Knowledge</span>
+                        </button>
+                      )}
 
                       <button
                         type="button"

@@ -5,16 +5,18 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import ai, documents, health, lessons
+from app.api.routes import ai, documents, health, knowledge, lessons
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, app_error_handler
 from app.db.database import init_db
 from app.db.document_repository import DocumentRepository
+from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lesson_repository import LessonRepository
 from app.providers.base import AIProvider
 from app.providers.registry import create_ai_provider
 from app.services.document_context import DocumentContextBuilder
 from app.services.document_service import DocumentService
+from app.services.document_understanding import DocumentUnderstandingService
 from app.services.grounded_qa import GroundedQAService
 from app.services.lesson_planner import LessonPlannerService
 
@@ -55,6 +57,12 @@ def create_app(
             document_repository=doc_repository,
             lesson_repository=lesson_repository,
         )
+        knowledge_repo = KnowledgeRepository(db_path=db_path)
+        doc_understanding = DocumentUnderstandingService(
+            ai_provider=resolved_provider,
+            document_repository=doc_repository,
+            knowledge_repository=knowledge_repo,
+        )
 
         application.state.settings = resolved_settings
         application.state.document_repository = doc_repository
@@ -62,6 +70,8 @@ def create_app(
         application.state.lesson_repository = lesson_repository
         application.state.lesson_planner_service = lesson_planner
         application.state.grounded_qa_service = grounded_qa
+        application.state.knowledge_repository = knowledge_repo
+        application.state.document_understanding_service = doc_understanding
         yield
 
     application = FastAPI(
@@ -83,6 +93,7 @@ def create_app(
     application.include_router(health.router, prefix="/api")
     application.include_router(ai.router, prefix="/api")
     application.include_router(documents.router, prefix="/api")
+    application.include_router(knowledge.router, prefix="/api")
     application.include_router(lessons.router, prefix="/api")
     return application
 

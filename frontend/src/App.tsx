@@ -9,6 +9,12 @@ import {
   uploadDocument,
 } from './api/documents'
 import {
+  getDocumentKnowledge,
+  getDocumentUnderstandingStatus,
+  retryDocumentUnderstanding,
+  understandDocument,
+} from './api/knowledge'
+import {
   generateLesson,
   getLesson,
   getLessonGenerationStatus,
@@ -24,6 +30,10 @@ import type {
   DocumentWithLessonCount,
 } from './types/dashboard'
 import type { DocumentDetail, HealthStatus } from './types/document'
+import type {
+  DocumentKnowledgeResponse,
+  UnderstandingJobStatus,
+} from './types/knowledge'
 import type {
   LessonErrorInfo,
   LessonGenerationStatus,
@@ -134,6 +144,12 @@ export default function App() {
   const [extractError, setExtractError] = useState('')
   const [currentPage, setCurrentPage] = useState(1)
   const [returnedFromCitation, setReturnedFromCitation] = useState(false)
+  const [citationReturnTab, setCitationReturnTab] = useState<ClassroomSubTab>('whiteboard')
+
+  const [knowledge, setKnowledge] = useState<DocumentKnowledgeResponse | null>(null)
+  const [knowledgeStatus, setKnowledgeStatus] = useState<UnderstandingJobStatus | null>(null)
+  const [understandingBusy, setUnderstandingBusy] = useState(false)
+  const [understandingError, setUnderstandingError] = useState('')
 
   const [lessons, setLessons] = useState<LessonSummary[]>([])
   const [activeLesson, setActiveLesson] = useState<LessonPlan | null>(null)
@@ -210,6 +226,23 @@ export default function App() {
     }
   }, [])
 
+  const loadKnowledgeForDocument = useCallback(async (documentId: string) => {
+    setUnderstandingError('')
+    try {
+      const status = await getDocumentUnderstandingStatus(documentId)
+      setKnowledgeStatus(status)
+      if (!status || status.status === 'not_started') {
+        setKnowledge(null)
+        return
+      }
+      const existing = await getDocumentKnowledge(documentId).catch(() => null)
+      setKnowledge(existing)
+    } catch {
+      setKnowledgeStatus(null)
+      setKnowledge(null)
+    }
+  }, [])
+
   const refreshWorkspace = useCallback(
     async (selectId?: string) => {
       setWorkspaceLoading(true)
@@ -225,7 +258,10 @@ export default function App() {
           const detail = await getDocument(targetId)
           setActiveDocument(detail)
           setCurrentPage(1)
-          await loadLessonsForDocument(targetId)
+          await Promise.all([
+            loadLessonsForDocument(targetId),
+            loadKnowledgeForDocument(targetId),
+          ])
         } catch (err) {
           setUploadError(
             err instanceof Error ? err.message : 'Failed to load document.',
@@ -239,9 +275,11 @@ export default function App() {
         setActiveLesson(null)
         setGenerationStatus(null)
         setSelectedTopicId(null)
+        setKnowledge(null)
+        setKnowledgeStatus(null)
       }
     },
-    [loadLessonsForDocument, syncWorkspaceSnapshot],
+    [loadKnowledgeForDocument, loadLessonsForDocument, syncWorkspaceSnapshot],
   )
 
   useEffect(() => {
@@ -279,6 +317,25 @@ export default function App() {
       window.clearInterval(timer)
     }
   }, [generatingLesson, activeDocument, generationStartedAtMs])
+
+  useEffect(() => {
+    if (!understandingBusy || !activeDocument) return
+    let cancelled = false
+    const poll = async () => {
+      const status = await getDocumentUnderstandingStatus(activeDocument.document_id)
+      if (!cancelled && status) {
+        setKnowledgeStatus(status)
+      }
+    }
+    void poll()
+    const timer = window.setInterval(() => {
+      void poll()
+    }, 1000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [understandingBusy, activeDocument])
 
   async function handleSelectSavedLesson(lessonId: string) {
     setLessonErrorInfo(null)
@@ -344,7 +401,10 @@ export default function App() {
         const detail = await getDocument(documentId)
         setActiveDocument(detail)
         setCurrentPage(1)
-        await loadLessonsForDocument(documentId, options?.lessonId)
+        await Promise.all([
+          loadLessonsForDocument(documentId, options?.lessonId),
+          loadKnowledgeForDocument(documentId),
+        ])
       } catch (err) {
         setUploadError(
           err instanceof Error ? err.message : 'Failed to load document.',
@@ -400,6 +460,9 @@ export default function App() {
       setGenerationStatus(null)
       setSelectedTopicId(null)
       setLessonErrorInfo(null)
+      setKnowledge(null)
+      setKnowledgeStatus(null)
+      setUnderstandingError('')
       setLastUploadedDoc(created)
       await syncWorkspaceSnapshot()
       return created
@@ -425,13 +488,18 @@ export default function App() {
           const detail = await getDocument(nextId)
           setActiveDocument(detail)
           setCurrentPage(1)
-          await loadLessonsForDocument(nextId)
+          await Promise.all([
+            loadLessonsForDocument(nextId),
+            loadKnowledgeForDocument(nextId),
+          ])
         } else {
           setActiveDocument(null)
           setLessons([])
           setActiveLesson(null)
           setGenerationStatus(null)
           setSelectedTopicId(null)
+          setKnowledge(null)
+          setKnowledgeStatus(null)
         }
       }
     } catch (err) {
@@ -444,9 +512,50 @@ export default function App() {
   }
 
   function handleInspectCitedPage(pageNumber: number) {
+    setCitationReturnTab(classroomTab === 'knowledge' ? 'knowledge' : 'whiteboard')
     setCurrentPage(pageNumber)
     setClassroomTab('source')
     setReturnedFromCitation(true)
+  }
+
+  async function handleAnalyzeKnowledge(options?: { force?: boolean; resume?: boolean }) {
+    if (!activeDocument || understandingBusy) return
+    setUnderstandingBusy(true)
+    setUnderstandingError('')
+    try {
+      const result = await understandDocument(activeDocument.document_id, options)
+      setKnowledge(result)
+      const latestStatus = await getDocumentUnderstandingStatus(activeDocument.document_id)
+      setKnowledgeStatus(latestStatus)
+    } catch (err) {
+      setUnderstandingError(
+        err instanceof Error ? err.message : 'Document understanding analysis failed.',
+      )
+      const latestStatus = await getDocumentUnderstandingStatus(activeDocument.document_id)
+      setKnowledgeStatus(latestStatus)
+    } finally {
+      setUnderstandingBusy(false)
+    }
+  }
+
+  async function handleRetryKnowledge() {
+    if (!activeDocument || understandingBusy) return
+    setUnderstandingBusy(true)
+    setUnderstandingError('')
+    try {
+      const result = await retryDocumentUnderstanding(activeDocument.document_id, false)
+      setKnowledge(result)
+      const latestStatus = await getDocumentUnderstandingStatus(activeDocument.document_id)
+      setKnowledgeStatus(latestStatus)
+    } catch (err) {
+      setUnderstandingError(
+        err instanceof Error ? err.message : 'Retrying document understanding failed.',
+      )
+      const latestStatus = await getDocumentUnderstandingStatus(activeDocument.document_id)
+      setKnowledgeStatus(latestStatus)
+    } finally {
+      setUnderstandingBusy(false)
+    }
   }
 
   async function handleReextractDocument(force: boolean) {
@@ -521,11 +630,18 @@ export default function App() {
             subTab={classroomTab}
             currentPage={currentPage}
             returnedFromCitation={returnedFromCitation}
+            citationReturnLabel={
+              citationReturnTab === 'knowledge' ? 'Back to Knowledge' : 'Back to Whiteboard'
+            }
             generatingLesson={generatingLesson}
             generationStatus={generationStatus}
             lessonErrorInfo={lessonErrorInfo}
             extractingDocument={extractingDocument}
             extractError={extractError}
+            knowledge={knowledge}
+            knowledgeStatus={knowledgeStatus}
+            understandingBusy={understandingBusy}
+            understandingError={understandingError}
             onBackToExplore={() => setActiveView('explore')}
             onOpenLibrary={() => setActiveView('library')}
             onChangeSubTab={(tab) => {
@@ -538,11 +654,13 @@ export default function App() {
               if (!activeDocument) return
               await runGenerationForDocument(activeDocument.document_id, params)
             }}
+            onAnalyzeKnowledge={handleAnalyzeKnowledge}
+            onRetryKnowledge={handleRetryKnowledge}
             onReextractDocument={(force) => void handleReextractDocument(force)}
             onInspectPage={handleInspectCitedPage}
             onSelectPage={setCurrentPage}
             onReturnFromCitation={() => {
-              setClassroomTab('whiteboard')
+              setClassroomTab(citationReturnTab)
               setReturnedFromCitation(false)
             }}
           />
@@ -564,6 +682,9 @@ export default function App() {
             onDismissUploadSuccess={() => setLastUploadedDoc(null)}
             onOpenSourcePages={(docId) =>
               void openInClassroom(docId, { tab: 'source' })
+            }
+            onOpenKnowledge={(docId) =>
+              void openInClassroom(docId, { tab: 'knowledge' })
             }
             onOpenDocumentClassroom={(docId) =>
               void openInClassroom(docId, { tab: 'whiteboard' })

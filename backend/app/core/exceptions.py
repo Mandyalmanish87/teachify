@@ -87,6 +87,28 @@ class LessonNotFoundError(AppError):
         )
 
 
+class TopicNotFoundError(AppError):
+    """Raised when a requested knowledge topic ID does not exist."""
+
+    def __init__(self, topic_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="topic_not_found",
+            detail=f"Knowledge topic '{topic_id}' was not found.",
+        )
+
+
+class KnowledgeNotFoundError(AppError):
+    """Raised when a document has not yet been analyzed for structured knowledge."""
+
+    def __init__(self, document_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="knowledge_not_found",
+            detail=f"Knowledge structure has not been generated for document '{document_id}'.",
+        )
+
+
 class AIConfigurationError(AppError):
     """Raised when the configured AI provider or API key is missing/invalid."""
 

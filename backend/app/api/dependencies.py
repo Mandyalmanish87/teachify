@@ -4,8 +4,10 @@ from fastapi import Request
 
 from app.core.config import Settings
 from app.db.document_repository import DocumentRepository
+from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lesson_repository import LessonRepository
 from app.services.document_service import DocumentService
+from app.services.document_understanding import DocumentUnderstandingService
 from app.services.grounded_qa import GroundedQAService
 from app.services.lesson_planner import LessonPlannerService
 
@@ -38,3 +40,15 @@ def get_lesson_planner_service(request: Request) -> LessonPlannerService:
 def get_grounded_qa_service(request: Request) -> GroundedQAService:
     """Return the document-grounded Tutor QA orchestration service."""
     return request.app.state.grounded_qa_service
+
+
+def get_knowledge_repository(request: Request) -> KnowledgeRepository:
+    """Return the Day 6 normalized knowledge SQLite repository."""
+    return request.app.state.knowledge_repository
+
+
+def get_document_understanding_service(
+    request: Request,
+) -> DocumentUnderstandingService:
+    """Return the Day 6 Document Understanding service."""
+    return request.app.state.document_understanding_service

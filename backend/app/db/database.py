@@ -128,6 +128,141 @@ CREATE INDEX IF NOT EXISTS idx_lesson_topics_plan_order
 
 CREATE INDEX IF NOT EXISTS idx_lesson_jobs_doc_updated
     ON lesson_generation_jobs(document_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS document_understandings (
+    document_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    understanding_status TEXT NOT NULL,
+    understanding_version TEXT NOT NULL,
+    extractor_version TEXT NOT NULL,
+    title TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    document_type TEXT NOT NULL,
+    short_description TEXT NOT NULL,
+    learning_level TEXT,
+    language TEXT,
+    structural_authority TEXT NOT NULL,
+    total_pages INTEGER NOT NULL,
+    chapter_count INTEGER NOT NULL DEFAULT 0,
+    topic_count INTEGER NOT NULL DEFAULT 0,
+    concept_count INTEGER NOT NULL DEFAULT 0,
+    equation_count INTEGER NOT NULL DEFAULT 0,
+    dependency_count INTEGER NOT NULL DEFAULT 0,
+    provider TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    generated_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_chapters (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    start_page INTEGER NOT NULL,
+    end_page INTEGER NOT NULL,
+    source_type TEXT NOT NULL,
+    source_section_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_topics (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    chapter_id TEXT NOT NULL REFERENCES knowledge_chapters(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    start_page INTEGER NOT NULL,
+    end_page INTEGER NOT NULL,
+    source_type TEXT NOT NULL,
+    source_pages_json TEXT NOT NULL,
+    learning_objectives_json TEXT NOT NULL DEFAULT '[]',
+    worked_examples_json TEXT NOT NULL DEFAULT '[]'
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_concepts (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    topic_id TEXT NOT NULL REFERENCES knowledge_topics(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    definition TEXT NOT NULL,
+    explanation TEXT NOT NULL DEFAULT '',
+    source_pages_json TEXT NOT NULL,
+    importance TEXT NOT NULL DEFAULT 'core'
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_equations (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    topic_id TEXT NOT NULL REFERENCES knowledge_topics(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    latex TEXT NOT NULL,
+    description TEXT NOT NULL,
+    source_pages_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_variables (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    equation_id TEXT NOT NULL REFERENCES knowledge_equations(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    symbol TEXT NOT NULL,
+    name TEXT NOT NULL,
+    meaning TEXT NOT NULL,
+    unit TEXT
+);
+
+CREATE TABLE IF NOT EXISTS topic_dependencies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    source_topic_id TEXT NOT NULL REFERENCES knowledge_topics(id) ON DELETE CASCADE,
+    prerequisite_topic_id TEXT NOT NULL REFERENCES knowledge_topics(id) ON DELETE CASCADE,
+    relationship_reason TEXT NOT NULL,
+    confidence REAL NOT NULL DEFAULT 0.75,
+    UNIQUE(document_id, source_topic_id, prerequisite_topic_id)
+);
+
+CREATE TABLE IF NOT EXISTS understanding_jobs (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL UNIQUE REFERENCES documents(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    understanding_version TEXT NOT NULL,
+    extractor_version TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    message TEXT NOT NULL,
+    total_batches INTEGER NOT NULL DEFAULT 0,
+    completed_batches INTEGER NOT NULL DEFAULT 0,
+    current_batch_label TEXT NOT NULL DEFAULT '',
+    batches_json TEXT NOT NULL DEFAULT '[]',
+    completed_results_json TEXT NOT NULL DEFAULT '[]',
+    provider TEXT NOT NULL DEFAULT '',
+    active_model TEXT NOT NULL DEFAULT '',
+    fallback_used INTEGER NOT NULL DEFAULT 0,
+    resumed_from_partial INTEGER NOT NULL DEFAULT 0,
+    error_code TEXT NOT NULL DEFAULT '',
+    error_detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_chapters_doc_order
+    ON knowledge_chapters(document_id, order_index);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_topics_doc_chapter_order
+    ON knowledge_topics(document_id, chapter_id, order_index);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_concepts_topic_order
+    ON knowledge_concepts(topic_id, order_index);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_equations_topic_order
+    ON knowledge_equations(topic_id, order_index);
+
+CREATE INDEX IF NOT EXISTS idx_knowledge_variables_eq_order
+    ON knowledge_variables(equation_id, order_index);
+
+CREATE INDEX IF NOT EXISTS idx_topic_deps_doc
+    ON topic_dependencies(document_id, source_topic_id);
 """
 
 
@@ -144,7 +279,7 @@ def _table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
 
 
 def _migrate_schema(conn: sqlite3.Connection) -> None:
-    """Safely add Day 4 extraction columns to existing databases without data loss."""
+    """Safely add Day 4 extraction & Day 6 knowledge columns without data loss."""
     doc_cols = _table_columns(conn, "documents")
     page_cols = _table_columns(conn, "document_pages")
 

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
+  BookMarked,
   BookOpenText,
   Layers,
   Loader2,
@@ -9,6 +10,10 @@ import {
 } from 'lucide-react'
 import type { DocumentDetail } from '../../types/document'
 import type {
+  DocumentKnowledgeResponse,
+  UnderstandingJobStatus,
+} from '../../types/knowledge'
+import type {
   LessonErrorInfo,
   LessonGenerationStatus,
   LessonPlan,
@@ -16,6 +21,7 @@ import type {
   LessonSummary,
 } from '../../types/lesson'
 import { DocumentOverview } from '../DocumentOverview'
+import { KnowledgeExplorer } from '../Knowledge/KnowledgeExplorer'
 import { LessonGeneratorCard } from '../LessonPlanner/LessonGeneratorCard'
 import { LessonPlanPanel } from '../LessonPlanner/LessonPlanPanel'
 import { PageTextExplorer } from '../PageTextExplorer'
@@ -24,7 +30,7 @@ import { TeachingWhiteboard } from './TeachingWhiteboard'
 import { TutorPanel } from './TutorPanel'
 import { buildBoardFrames } from './whiteboardSteps'
 
-export type ClassroomSubTab = 'whiteboard' | 'curriculum' | 'source'
+export type ClassroomSubTab = 'whiteboard' | 'curriculum' | 'knowledge' | 'source'
 
 interface ClassroomViewProps {
   document: DocumentDetail | null
@@ -35,11 +41,16 @@ interface ClassroomViewProps {
   subTab: ClassroomSubTab
   currentPage: number
   returnedFromCitation: boolean
+  citationReturnLabel?: string
   generatingLesson: boolean
   generationStatus: LessonGenerationStatus | null
   lessonErrorInfo: LessonErrorInfo | null
   extractingDocument?: boolean
   extractError?: string
+  knowledge?: DocumentKnowledgeResponse | null
+  knowledgeStatus?: UnderstandingJobStatus | null
+  understandingBusy?: boolean
+  understandingError?: string
   onBackToExplore: () => void
   onOpenLibrary: () => void
   onChangeSubTab: (tab: ClassroomSubTab) => void
@@ -50,6 +61,8 @@ interface ClassroomViewProps {
     preferences: LessonPreferences
     forceRegenerate: boolean
   }) => Promise<void>
+  onAnalyzeKnowledge?: (options?: { force?: boolean; resume?: boolean }) => Promise<void>
+  onRetryKnowledge?: () => Promise<void>
   onReextractDocument?: (force: boolean) => void
   onInspectPage: (pageNumber: number) => void
   onSelectPage: (pageNumber: number) => void
@@ -65,17 +78,24 @@ export function ClassroomView({
   subTab,
   currentPage,
   returnedFromCitation,
+  citationReturnLabel = 'Back to Whiteboard',
   generatingLesson,
   generationStatus,
   lessonErrorInfo,
   extractingDocument = false,
   extractError = '',
+  knowledge = null,
+  knowledgeStatus = null,
+  understandingBusy = false,
+  understandingError = '',
   onBackToExplore,
   onOpenLibrary,
   onChangeSubTab,
   onSelectTopic,
   onSelectSavedLesson,
   onGenerate,
+  onAnalyzeKnowledge,
+  onRetryKnowledge,
   onReextractDocument,
   onInspectPage,
   onSelectPage,
@@ -249,6 +269,23 @@ export function ClassroomView({
             <button
               type="button"
               role="tab"
+              aria-selected={subTab === 'knowledge'}
+              onClick={() => onChangeSubTab('knowledge')}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                subTab === 'knowledge'
+                  ? 'bg-[#2d3b31] text-[#fcfbf7]'
+                  : 'text-[#4d5247] hover:bg-[#e8e3d6]'
+              }`}
+            >
+              <BookMarked className="h-3.5 w-3.5" />
+              <span>
+                Knowledge{knowledge ? ` (${knowledge.overview.topic_count})` : ''}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
               aria-selected={subTab === 'source'}
               onClick={() => onChangeSubTab('source')}
               className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
@@ -386,6 +423,24 @@ export function ClassroomView({
         </div>
       )}
 
+      {/* Experience 2.5: Structured Document Understanding & Knowledge Explorer */}
+      {subTab === 'knowledge' && (
+        <KnowledgeExplorer
+          document={document}
+          knowledge={knowledge}
+          status={knowledgeStatus}
+          busy={understandingBusy}
+          error={understandingError}
+          onAnalyze={async (options) => {
+            if (onAnalyzeKnowledge) await onAnalyzeKnowledge(options)
+          }}
+          onRetry={async () => {
+            if (onRetryKnowledge) await onRetryKnowledge()
+          }}
+          onInspectPage={onInspectPage}
+        />
+      )}
+
       {/* Experience 3: Source Document Reader & Citations */}
       {subTab === 'source' && (
         <div className="space-y-5">
@@ -398,7 +453,7 @@ export function ClassroomView({
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#b85d38] px-3 py-1.5 font-medium text-white hover:bg-[#9c4c2b]"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
-                Back to Whiteboard
+                {citationReturnLabel}
               </button>
             </div>
           )}
