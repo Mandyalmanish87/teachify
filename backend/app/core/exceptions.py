@@ -109,6 +109,42 @@ class KnowledgeNotFoundError(AppError):
         )
 
 
+class KnowledgeRequiredError(AppError):
+    """Raised when curriculum generation is requested before Day 6 understanding completes."""
+
+    def __init__(self, document_id: str) -> None:
+        super().__init__(
+            status_code=422,
+            code="knowledge_required",
+            detail=(
+                f"Document understanding must complete for document '{document_id}' "
+                "before generating a curriculum."
+            ),
+        )
+
+
+class CurriculumNotFoundError(AppError):
+    """Raised when a requested curriculum or curriculum lesson does not exist."""
+
+    def __init__(self, identifier: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="curriculum_not_found",
+            detail=f"Curriculum '{identifier}' was not found.",
+        )
+
+
+class CurriculumLessonNotFoundError(AppError):
+    """Raised when a lesson ID does not exist inside the target curriculum."""
+
+    def __init__(self, curriculum_id: str, lesson_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="curriculum_lesson_not_found",
+            detail=f"Lesson '{lesson_id}' was not found in curriculum '{curriculum_id}'.",
+        )
+
+
 class AIConfigurationError(AppError):
     """Raised when the configured AI provider or API key is missing/invalid."""
 

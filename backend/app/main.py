@@ -5,15 +5,17 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import ai, documents, health, knowledge, lessons
+from app.api.routes import ai, curricula, documents, health, knowledge, lessons
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, app_error_handler
+from app.db.curriculum_repository import CurriculumRepository
 from app.db.database import init_db
 from app.db.document_repository import DocumentRepository
 from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lesson_repository import LessonRepository
 from app.providers.base import AIProvider
 from app.providers.registry import create_ai_provider
+from app.services.curriculum_planner import CurriculumPlannerService
 from app.services.document_context import DocumentContextBuilder
 from app.services.document_service import DocumentService
 from app.services.document_understanding import DocumentUnderstandingService
@@ -63,6 +65,13 @@ def create_app(
             document_repository=doc_repository,
             knowledge_repository=knowledge_repo,
         )
+        curriculum_repo = CurriculumRepository(db_path=db_path)
+        curriculum_planner = CurriculumPlannerService(
+            ai_provider=resolved_provider,
+            document_repository=doc_repository,
+            knowledge_repository=knowledge_repo,
+            curriculum_repository=curriculum_repo,
+        )
 
         application.state.settings = resolved_settings
         application.state.document_repository = doc_repository
@@ -72,6 +81,8 @@ def create_app(
         application.state.grounded_qa_service = grounded_qa
         application.state.knowledge_repository = knowledge_repo
         application.state.document_understanding_service = doc_understanding
+        application.state.curriculum_repository = curriculum_repo
+        application.state.curriculum_planner_service = curriculum_planner
         yield
 
     application = FastAPI(
@@ -94,6 +105,7 @@ def create_app(
     application.include_router(ai.router, prefix="/api")
     application.include_router(documents.router, prefix="/api")
     application.include_router(knowledge.router, prefix="/api")
+    application.include_router(curricula.router, prefix="/api")
     application.include_router(lessons.router, prefix="/api")
     return application
 

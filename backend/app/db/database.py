@@ -263,6 +263,114 @@ CREATE INDEX IF NOT EXISTS idx_knowledge_variables_eq_order
 
 CREATE INDEX IF NOT EXISTS idx_topic_deps_doc
     ON topic_dependencies(document_id, source_topic_id);
+
+CREATE TABLE IF NOT EXISTS curricula (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    request_signature TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    learning_level TEXT,
+    total_lessons INTEGER NOT NULL,
+    estimated_total_minutes INTEGER NOT NULL,
+    learning_objectives_json TEXT NOT NULL,
+    sequence_rationale TEXT NOT NULL,
+    preferences_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'ready',
+    planner_version TEXT NOT NULL,
+    knowledge_version TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(document_id, request_signature)
+);
+
+CREATE TABLE IF NOT EXISTS curriculum_lessons (
+    id TEXT PRIMARY KEY,
+    curriculum_id TEXT NOT NULL REFERENCES curricula(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    short_description TEXT NOT NULL,
+    detailed_description TEXT NOT NULL,
+    difficulty TEXT NOT NULL,
+    estimated_minutes INTEGER NOT NULL,
+    chapter_ids_json TEXT NOT NULL,
+    learning_objectives_json TEXT NOT NULL,
+    prerequisites_json TEXT NOT NULL,
+    source_pages_json TEXT NOT NULL,
+    teaching_strategy_json TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS curriculum_lesson_topics (
+    curriculum_id TEXT NOT NULL REFERENCES curricula(id) ON DELETE CASCADE,
+    lesson_id TEXT NOT NULL REFERENCES curriculum_lessons(id) ON DELETE CASCADE,
+    topic_id TEXT NOT NULL REFERENCES knowledge_topics(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    PRIMARY KEY (lesson_id, topic_id),
+    UNIQUE(curriculum_id, topic_id)
+);
+
+CREATE TABLE IF NOT EXISTS curriculum_lesson_concepts (
+    lesson_id TEXT NOT NULL REFERENCES curriculum_lessons(id) ON DELETE CASCADE,
+    concept_id TEXT NOT NULL REFERENCES knowledge_concepts(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    PRIMARY KEY (lesson_id, concept_id)
+);
+
+CREATE TABLE IF NOT EXISTS curriculum_lesson_equations (
+    lesson_id TEXT NOT NULL REFERENCES curriculum_lessons(id) ON DELETE CASCADE,
+    equation_id TEXT NOT NULL REFERENCES knowledge_equations(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    PRIMARY KEY (lesson_id, equation_id)
+);
+
+CREATE TABLE IF NOT EXISTS lesson_checkpoints (
+    id TEXT PRIMARY KEY,
+    lesson_id TEXT NOT NULL REFERENCES curriculum_lessons(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    question TEXT NOT NULL,
+    expected_learning_outcome TEXT NOT NULL,
+    topic_ids_json TEXT NOT NULL,
+    difficulty TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS curriculum_jobs (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL UNIQUE REFERENCES documents(id) ON DELETE CASCADE,
+    request_signature TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    stage TEXT NOT NULL,
+    message TEXT NOT NULL,
+    planner_version TEXT NOT NULL,
+    preferences_json TEXT NOT NULL DEFAULT '{}',
+    completed_steps INTEGER NOT NULL DEFAULT 0,
+    total_steps INTEGER NOT NULL DEFAULT 0,
+    sequence_json TEXT,
+    completed_batches_json TEXT NOT NULL DEFAULT '[]',
+    curriculum_id TEXT,
+    provider TEXT NOT NULL DEFAULT '',
+    active_model TEXT NOT NULL DEFAULT '',
+    fallback_used INTEGER NOT NULL DEFAULT 0,
+    resumed_from_partial INTEGER NOT NULL DEFAULT 0,
+    error_code TEXT NOT NULL DEFAULT '',
+    error_detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_curricula_doc_updated
+    ON curricula(document_id, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_curriculum_lessons_order
+    ON curriculum_lessons(curriculum_id, order_index);
+
+CREATE INDEX IF NOT EXISTS idx_curriculum_lesson_topics_order
+    ON curriculum_lesson_topics(lesson_id, order_index);
+
+CREATE INDEX IF NOT EXISTS idx_lesson_checkpoints_order
+    ON lesson_checkpoints(lesson_id, order_index);
 """
 
 

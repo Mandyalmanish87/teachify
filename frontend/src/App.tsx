@@ -9,6 +9,12 @@ import {
   uploadDocument,
 } from './api/documents'
 import {
+  generateDocumentCurriculum,
+  getDocumentCurriculum,
+  getDocumentCurriculumStatus,
+  regenerateCurriculum,
+} from './api/curricula'
+import {
   getDocumentKnowledge,
   getDocumentUnderstandingStatus,
   retryDocumentUnderstanding,
@@ -21,6 +27,7 @@ import {
   listDocumentLessons,
 } from './api/lessons'
 import { ClassroomView, type ClassroomSubTab } from './components/Classroom/ClassroomView'
+import { curriculumLessonToClassroomPlan } from './components/Curriculum/curriculumToClassroom'
 import { HomeView } from './components/Home/HomeView'
 import { ClassroomNav } from './components/Layout/ClassroomNav'
 import { LibraryView } from './components/Library/LibraryView'
@@ -29,6 +36,12 @@ import type {
   ComposerMode,
   DocumentWithLessonCount,
 } from './types/dashboard'
+import type {
+  Curriculum,
+  CurriculumGenerationStatus,
+  CurriculumLesson,
+  CurriculumPreferences,
+} from './types/curriculum'
 import type { DocumentDetail, HealthStatus } from './types/document'
 import type {
   DocumentKnowledgeResponse,
@@ -151,6 +164,12 @@ export default function App() {
   const [understandingBusy, setUnderstandingBusy] = useState(false)
   const [understandingError, setUnderstandingError] = useState('')
 
+  const [curriculum, setCurriculum] = useState<Curriculum | null>(null)
+  const [curriculumStatus, setCurriculumStatus] =
+    useState<CurriculumGenerationStatus | null>(null)
+  const [curriculumBusy, setCurriculumBusy] = useState(false)
+  const [curriculumError, setCurriculumError] = useState('')
+
   const [lessons, setLessons] = useState<LessonSummary[]>([])
   const [activeLesson, setActiveLesson] = useState<LessonPlan | null>(null)
   const [generatingLesson, setGeneratingLesson] = useState(false)
@@ -228,18 +247,31 @@ export default function App() {
 
   const loadKnowledgeForDocument = useCallback(async (documentId: string) => {
     setUnderstandingError('')
+    setCurriculumError('')
     try {
-      const status = await getDocumentUnderstandingStatus(documentId)
+      const [status, cStatus] = await Promise.all([
+        getDocumentUnderstandingStatus(documentId),
+        getDocumentCurriculumStatus(documentId),
+      ])
       setKnowledgeStatus(status)
-      if (!status || status.status === 'not_started') {
-        setKnowledge(null)
-        return
-      }
-      const existing = await getDocumentKnowledge(documentId).catch(() => null)
-      setKnowledge(existing)
+      setCurriculumStatus(cStatus)
+
+      const existingKnowledge =
+        status && status.status !== 'not_started'
+          ? await getDocumentKnowledge(documentId).catch(() => null)
+          : null
+      setKnowledge(existingKnowledge)
+
+      const existingCurriculum =
+        cStatus && (cStatus.status === 'ready' || Boolean(cStatus.curriculum_id))
+          ? await getDocumentCurriculum(documentId).catch(() => null)
+          : null
+      setCurriculum(existingCurriculum)
     } catch {
       setKnowledgeStatus(null)
       setKnowledge(null)
+      setCurriculumStatus(null)
+      setCurriculum(null)
     }
   }, [])
 
@@ -277,6 +309,8 @@ export default function App() {
         setSelectedTopicId(null)
         setKnowledge(null)
         setKnowledgeStatus(null)
+        setCurriculum(null)
+        setCurriculumStatus(null)
       }
     },
     [loadKnowledgeForDocument, loadLessonsForDocument, syncWorkspaceSnapshot],
@@ -336,6 +370,25 @@ export default function App() {
       window.clearInterval(timer)
     }
   }, [understandingBusy, activeDocument])
+
+  useEffect(() => {
+    if (!curriculumBusy || !activeDocument) return
+    let cancelled = false
+    const poll = async () => {
+      const status = await getDocumentCurriculumStatus(activeDocument.document_id)
+      if (!cancelled && status) {
+        setCurriculumStatus(status)
+      }
+    }
+    void poll()
+    const timer = window.setInterval(() => {
+      void poll()
+    }, 1000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [curriculumBusy, activeDocument])
 
   async function handleSelectSavedLesson(lessonId: string) {
     setLessonErrorInfo(null)
@@ -463,6 +516,9 @@ export default function App() {
       setKnowledge(null)
       setKnowledgeStatus(null)
       setUnderstandingError('')
+      setCurriculum(null)
+      setCurriculumStatus(null)
+      setCurriculumError('')
       setLastUploadedDoc(created)
       await syncWorkspaceSnapshot()
       return created
@@ -500,6 +556,8 @@ export default function App() {
           setSelectedTopicId(null)
           setKnowledge(null)
           setKnowledgeStatus(null)
+          setCurriculum(null)
+          setCurriculumStatus(null)
         }
       }
     } catch (err) {
@@ -556,6 +614,71 @@ export default function App() {
     } finally {
       setUnderstandingBusy(false)
     }
+  }
+
+  async function handleBuildCurriculum(
+    preferences: CurriculumPreferences,
+    options?: { force?: boolean; resume?: boolean },
+  ) {
+    if (!activeDocument || curriculumBusy) return
+    setCurriculumBusy(true)
+    setCurriculumError('')
+    try {
+      const built = await generateDocumentCurriculum(activeDocument.document_id, {
+        preferences,
+        force: options?.force ?? false,
+        resume: options?.resume ?? true,
+      })
+      setCurriculum(built)
+      const latest = await getDocumentCurriculumStatus(activeDocument.document_id)
+      setCurriculumStatus(latest)
+    } catch (err) {
+      setCurriculumError(
+        err instanceof Error ? err.message : 'Curriculum generation failed.',
+      )
+      const latest = await getDocumentCurriculumStatus(activeDocument.document_id)
+      setCurriculumStatus(latest)
+    } finally {
+      setCurriculumBusy(false)
+    }
+  }
+
+  async function handleRegenerateCurriculum(preferences: CurriculumPreferences) {
+    if (!activeDocument || curriculumBusy) return
+    if (!curriculum) {
+      await handleBuildCurriculum(preferences, { force: true, resume: false })
+      return
+    }
+    setCurriculumBusy(true)
+    setCurriculumError('')
+    try {
+      const rebuilt = await regenerateCurriculum(curriculum.id, preferences)
+      setCurriculum(rebuilt)
+      const latest = await getDocumentCurriculumStatus(activeDocument.document_id)
+      setCurriculumStatus(latest)
+    } catch (err) {
+      setCurriculumError(
+        err instanceof Error ? err.message : 'Curriculum regeneration failed.',
+      )
+      const latest = await getDocumentCurriculumStatus(activeDocument.document_id)
+      setCurriculumStatus(latest)
+    } finally {
+      setCurriculumBusy(false)
+    }
+  }
+
+  function handleOpenCurriculumLessonInClassroom(lesson: CurriculumLesson) {
+    if (!activeDocument || !curriculum) return
+    const classroomPlan = curriculumLessonToClassroomPlan(
+      curriculum,
+      lesson,
+      activeDocument,
+      knowledge,
+    )
+    setActiveLesson(classroomPlan)
+    setSelectedTopicId(classroomPlan.topics[0]?.id ?? null)
+    setClassroomTab('whiteboard')
+    setReturnedFromCitation(false)
   }
 
   async function handleReextractDocument(force: boolean) {
@@ -642,6 +765,10 @@ export default function App() {
             knowledgeStatus={knowledgeStatus}
             understandingBusy={understandingBusy}
             understandingError={understandingError}
+            curriculum={curriculum}
+            curriculumStatus={curriculumStatus}
+            curriculumBusy={curriculumBusy}
+            curriculumError={curriculumError}
             onBackToExplore={() => setActiveView('explore')}
             onOpenLibrary={() => setActiveView('library')}
             onChangeSubTab={(tab) => {
@@ -656,6 +783,9 @@ export default function App() {
             }}
             onAnalyzeKnowledge={handleAnalyzeKnowledge}
             onRetryKnowledge={handleRetryKnowledge}
+            onBuildCurriculum={handleBuildCurriculum}
+            onRegenerateCurriculum={handleRegenerateCurriculum}
+            onOpenCurriculumLesson={handleOpenCurriculumLessonInClassroom}
             onReextractDocument={(force) => void handleReextractDocument(force)}
             onInspectPage={handleInspectCitedPage}
             onSelectPage={setCurrentPage}

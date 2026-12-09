@@ -10,6 +10,12 @@ import {
 } from 'lucide-react'
 import type { DocumentDetail } from '../../types/document'
 import type {
+  Curriculum,
+  CurriculumGenerationStatus,
+  CurriculumLesson,
+  CurriculumPreferences,
+} from '../../types/curriculum'
+import type {
   DocumentKnowledgeResponse,
   UnderstandingJobStatus,
 } from '../../types/knowledge'
@@ -20,6 +26,7 @@ import type {
   LessonPreferences,
   LessonSummary,
 } from '../../types/lesson'
+import { CurriculumPanel } from '../Curriculum/CurriculumPanel'
 import { DocumentOverview } from '../DocumentOverview'
 import { KnowledgeExplorer } from '../Knowledge/KnowledgeExplorer'
 import { LessonGeneratorCard } from '../LessonPlanner/LessonGeneratorCard'
@@ -51,6 +58,10 @@ interface ClassroomViewProps {
   knowledgeStatus?: UnderstandingJobStatus | null
   understandingBusy?: boolean
   understandingError?: string
+  curriculum?: Curriculum | null
+  curriculumStatus?: CurriculumGenerationStatus | null
+  curriculumBusy?: boolean
+  curriculumError?: string
   onBackToExplore: () => void
   onOpenLibrary: () => void
   onChangeSubTab: (tab: ClassroomSubTab) => void
@@ -63,6 +74,12 @@ interface ClassroomViewProps {
   }) => Promise<void>
   onAnalyzeKnowledge?: (options?: { force?: boolean; resume?: boolean }) => Promise<void>
   onRetryKnowledge?: () => Promise<void>
+  onBuildCurriculum?: (
+    preferences: CurriculumPreferences,
+    options?: { force?: boolean; resume?: boolean },
+  ) => Promise<void>
+  onRegenerateCurriculum?: (preferences: CurriculumPreferences) => Promise<void>
+  onOpenCurriculumLesson?: (lesson: CurriculumLesson) => void
   onReextractDocument?: (force: boolean) => void
   onInspectPage: (pageNumber: number) => void
   onSelectPage: (pageNumber: number) => void
@@ -88,6 +105,10 @@ export function ClassroomView({
   knowledgeStatus = null,
   understandingBusy = false,
   understandingError = '',
+  curriculum = null,
+  curriculumStatus = null,
+  curriculumBusy = false,
+  curriculumError = '',
   onBackToExplore,
   onOpenLibrary,
   onChangeSubTab,
@@ -96,6 +117,9 @@ export function ClassroomView({
   onGenerate,
   onAnalyzeKnowledge,
   onRetryKnowledge,
+  onBuildCurriculum,
+  onRegenerateCurriculum,
+  onOpenCurriculumLesson,
   onReextractDocument,
   onInspectPage,
   onSelectPage,
@@ -263,7 +287,9 @@ export function ClassroomView({
               }`}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>Lesson Path ({lessons.length})</span>
+              <span>
+                Lesson Path ({curriculum ? curriculum.total_lessons : lessons.length})
+              </span>
             </button>
 
             <button
@@ -398,9 +424,30 @@ export function ClassroomView({
         </div>
       )}
 
-      {/* Experience 2: Full Structured Lesson Planner & Curriculum Breakdown */}
+      {/* Experience 2: Day 7 Curriculum Planner + Quick Staged Lesson Planner */}
       {subTab === 'curriculum' && (
-        <div className="space-y-5">
+        <div className="space-y-6">
+          <CurriculumPanel
+            document={document}
+            knowledge={knowledge}
+            curriculum={curriculum}
+            status={curriculumStatus}
+            busy={curriculumBusy}
+            error={curriculumError}
+            activeClassroomLessonId={activeLesson?.lesson_id ?? null}
+            onBuildCurriculum={async (prefs, options) => {
+              if (onBuildCurriculum) await onBuildCurriculum(prefs, options)
+            }}
+            onRegenerate={async (prefs) => {
+              if (onRegenerateCurriculum) await onRegenerateCurriculum(prefs)
+            }}
+            onOpenKnowledgeTab={() => onChangeSubTab('knowledge')}
+            onOpenLessonInClassroom={(lesson) => {
+              if (onOpenCurriculumLesson) onOpenCurriculumLesson(lesson)
+            }}
+            onInspectPage={onInspectPage}
+          />
+
           <LessonGeneratorCard
             document={document}
             lessons={lessons}

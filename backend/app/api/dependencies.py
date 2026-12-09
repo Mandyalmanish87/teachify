@@ -3,9 +3,11 @@
 from fastapi import Request
 
 from app.core.config import Settings
+from app.db.curriculum_repository import CurriculumRepository
 from app.db.document_repository import DocumentRepository
 from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lesson_repository import LessonRepository
+from app.services.curriculum_planner import CurriculumPlannerService
 from app.services.document_service import DocumentService
 from app.services.document_understanding import DocumentUnderstandingService
 from app.services.grounded_qa import GroundedQAService
@@ -52,3 +54,15 @@ def get_document_understanding_service(
 ) -> DocumentUnderstandingService:
     """Return the Day 6 Document Understanding service."""
     return request.app.state.document_understanding_service
+
+
+def get_curriculum_repository(request: Request) -> CurriculumRepository:
+    """Return the Day 7 normalized curriculum SQLite repository."""
+    return request.app.state.curriculum_repository
+
+
+def get_curriculum_planner_service(
+    request: Request,
+) -> CurriculumPlannerService:
+    """Return the Day 7 intelligent curriculum planner service."""
+    return request.app.state.curriculum_planner_service
