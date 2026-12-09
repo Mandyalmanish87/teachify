@@ -6,6 +6,7 @@ from app.core.config import Settings
 from app.db.document_repository import DocumentRepository
 from app.db.lesson_repository import LessonRepository
 from app.services.document_service import DocumentService
+from app.services.grounded_qa import GroundedQAService
 from app.services.lesson_planner import LessonPlannerService
 
 
@@ -32,3 +33,8 @@ def get_lesson_repository(request: Request) -> LessonRepository:
 def get_lesson_planner_service(request: Request) -> LessonPlannerService:
     """Return the AI lesson planner orchestration service."""
     return request.app.state.lesson_planner_service
+
+
+def get_grounded_qa_service(request: Request) -> GroundedQAService:
+    """Return the document-grounded Tutor QA orchestration service."""
+    return request.app.state.grounded_qa_service

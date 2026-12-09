@@ -25,9 +25,16 @@ from app.core.exceptions import (
     AITimeoutError,
     AppError,
 )
-from app.providers.base import AIProvider, AIUsageMetadata, StructuredGenerationResult
+from app.providers.base import (
+    AIProvider,
+    AIProviderStatus,
+    AIUsageMetadata,
+    StructuredGenerationResult,
+    TextGenerationResult,
+)
 
 TModel = TypeVar("TModel", bound=BaseModel)
+TParsed = TypeVar("TParsed")
 
 _CODE_FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.DOTALL | re.IGNORECASE)
 _MAX_RETRY_AFTER_SECONDS = 30.0
@@ -79,7 +86,7 @@ def _extract_retry_after_seconds(exc: Exception) -> float | None:
 
 
 def _classify_api_error(exc: genai_errors.APIError, model: str) -> tuple[str, AppError]:
-    """Classify Gemini APIError into ('permanent' | 'fallback' | 'transient', AppError)."""
+    """Classify Gemini APIError into ('permanent' | 'fallback' | 'transient' | 'timeout', AppError)."""
     status_code = getattr(exc, "code", None)
     message = str(exc).lower()
 
@@ -175,6 +182,35 @@ class GeminiProvider(AIProvider):
     def candidate_models(self) -> list[str]:
         return [self._model, *self._fallback_models]
 
+    def get_status(self) -> AIProviderStatus:
+        now = time.monotonic()
+        cooling = tuple(
+            model
+            for model in self.candidate_models
+            if self._model_cooldown_until.get(model, 0.0) > now
+        )
+        is_configured = bool(self._api_key or self._client_factory is not None)
+        has_model = bool(self._model)
+        if not is_configured:
+            msg = "Gemini API key is not configured in backend/.env."
+        elif not has_model:
+            msg = "Primary GEMINI_MODEL is missing in backend/.env."
+        elif len(cooling) == len(self.candidate_models):
+            msg = "All configured Gemini models are cooling down after recent transient errors."
+        else:
+            msg = "Gemini provider configured and ready."
+
+        return AIProviderStatus(
+            provider=self.provider_name,
+            primary_model=self._model,
+            fallback_models=tuple(self._fallback_models),
+            configured=is_configured and has_model,
+            available=is_configured and has_model,
+            status_message=msg,
+            timeout_seconds=self._timeout_seconds,
+            cooling_down_models=cooling,
+        )
+
     def _ordered_available_models(self) -> list[str]:
         """Prioritize healthy models while putting recently overloaded/timed-out models on cooldown."""
         all_models = self.candidate_models
@@ -190,7 +226,6 @@ class GeminiProvider(AIProvider):
             self._model_cooldown_until[model] = time.monotonic() + self._model_cooldown_seconds
 
     def _effective_attempt_timeout_seconds(self) -> int:
-        # When fallback models exist, cap each attempt cleanly so a hung primary fails over quickly.
         if self._fallback_models:
             return min(self._timeout_seconds, 60)
         return self._timeout_seconds
@@ -204,7 +239,6 @@ class GeminiProvider(AIProvider):
             if self._client_factory is not None:
                 self._client = self._client_factory()
             else:
-                # Disable internal google-genai retries so our jittered retry & model fallback stay deterministic.
                 http_options = genai_types.HttpOptions(
                     timeout=self._effective_attempt_timeout_seconds() * 1000,
                     retry_options=genai_types.HttpRetryOptions(attempts=1),
@@ -235,19 +269,22 @@ class GeminiProvider(AIProvider):
         model: str,
         system_prompt: str,
         user_prompt: str,
-        response_model: type[TModel],
+        response_model: type[TModel] | None,
         temperature: float,
         max_output_tokens: int,
     ) -> Any:
         client = self._get_client()
         bounded_tokens = self._resolve_output_token_limit(client, model, max_output_tokens)
-        config = genai_types.GenerateContentConfig(
-            system_instruction=system_prompt,
-            temperature=temperature,
-            max_output_tokens=bounded_tokens,
-            response_mime_type="application/json",
-            response_json_schema=response_model.model_json_schema(),
-        )
+        config_kwargs: dict[str, Any] = {
+            "system_instruction": system_prompt,
+            "temperature": temperature,
+            "max_output_tokens": bounded_tokens,
+        }
+        if response_model is not None:
+            config_kwargs["response_mime_type"] = "application/json"
+            config_kwargs["response_json_schema"] = response_model.model_json_schema()
+
+        config = genai_types.GenerateContentConfig(**config_kwargs)
         return client.models.generate_content(
             model=model,
             contents=user_prompt,
@@ -263,15 +300,16 @@ class GeminiProvider(AIProvider):
         jitter = random.uniform(0.0, max(0.01, self._retry_backoff_seconds * 0.5))
         return base + jitter
 
-    async def generate_structured(
+    async def _execute_with_resilience(
         self,
         *,
         system_prompt: str,
         user_prompt: str,
-        response_model: type[TModel],
-        temperature: float = 0.2,
-        max_output_tokens: int | None = None,
-    ) -> StructuredGenerationResult[TModel]:
+        response_model: type[TModel] | None,
+        parser: Callable[[str, str, str, int], TParsed],
+        temperature: float,
+        max_output_tokens: int | None,
+    ) -> tuple[TParsed, str, AIUsageMetadata]:
         started = time.perf_counter()
         requested_tokens = max_output_tokens or self._max_output_tokens
         models_to_try = self._ordered_available_models()
@@ -281,7 +319,6 @@ class GeminiProvider(AIProvider):
         for model_idx, active_model in enumerate(models_to_try):
             attempted_models.append(active_model)
             has_next_model = model_idx + 1 < len(models_to_try)
-            # When fallback models exist, try transient errors at most twice per model before failing over.
             per_model_retries = min(self._max_retries, 1) if has_next_model else self._max_retries
             current_max_tokens = requested_tokens
 
@@ -304,34 +341,19 @@ class GeminiProvider(AIProvider):
                             f"Model '{active_model}' returned an empty response body."
                         )
 
-                    cleaned_json = _strip_json_fences(raw_text)
-                    try:
-                        parsed = response_model.model_validate_json(cleaned_json)
-                    except ValidationError as exc:
-                        if "MAX_TOKENS" in finish_reason:
-                            raise AIInvalidResponseError(
-                                f"Output from '{active_model}' was truncated at max_output_tokens ({current_max_tokens}) before completing valid JSON."
-                            ) from exc
-                        raise AIInvalidResponseError(
-                            f"AI response from '{active_model}' failed structured schema validation: "
-                            f"{exc.error_count()} validation error(s)."
-                        ) from exc
-
+                    parsed = parser(raw_text, active_model, finish_reason, current_max_tokens)
                     usage_meta = getattr(response, "usage_metadata", None)
                     latency_ms = max(0, int((time.perf_counter() - started) * 1000))
-                    return StructuredGenerationResult(
-                        parsed=parsed,
-                        raw_text=raw_text,
-                        usage=AIUsageMetadata(
-                            provider=self.provider_name,
-                            model=active_model,
-                            latency_ms=latency_ms,
-                            input_tokens=getattr(usage_meta, "prompt_token_count", None),
-                            output_tokens=getattr(usage_meta, "candidates_token_count", None),
-                            fallback_used=(active_model != self._model),
-                            attempted_models=tuple(attempted_models),
-                        ),
+                    usage = AIUsageMetadata(
+                        provider=self.provider_name,
+                        model=active_model,
+                        latency_ms=latency_ms,
+                        input_tokens=getattr(usage_meta, "prompt_token_count", None),
+                        output_tokens=getattr(usage_meta, "candidates_token_count", None),
+                        fallback_used=(active_model != self._model),
+                        attempted_models=tuple(attempted_models),
                     )
+                    return parsed, raw_text, usage
                 except (AIConfigurationError, AIAuthenticationError):
                     raise
                 except AIInvalidResponseError as exc:
@@ -357,13 +379,11 @@ class GeminiProvider(AIProvider):
                     if kind == "timeout":
                         self._mark_model_unhealthy(active_model)
                         if has_next_model:
-                            # Switch immediately rather than re-hanging on a stalled model.
                             break
                         if attempt >= per_model_retries:
                             raise mapped from exc
                         await asyncio.sleep(self._compute_backoff(attempt, exc))
                         continue
-                    # transient 429 / 503 / 500 / 502
                     if attempt < per_model_retries:
                         await asyncio.sleep(self._compute_backoff(attempt, exc))
                         continue
@@ -389,3 +409,63 @@ class GeminiProvider(AIProvider):
 
         assert last_error is not None
         raise last_error
+
+    async def generate_text(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float = 0.2,
+        max_output_tokens: int | None = None,
+    ) -> TextGenerationResult:
+        def _parse_plain(raw_text: str, active_model: str, finish_reason: str, tok: int) -> str:
+            if "MAX_TOKENS" in finish_reason and not raw_text.endswith((".", "!", "?", "`")):
+                raise AIInvalidResponseError(
+                    f"Output from '{active_model}' was truncated at max_output_tokens ({tok})."
+                )
+            return raw_text
+
+        text, _raw, usage = await self._execute_with_resilience(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            response_model=None,
+            parser=_parse_plain,
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+        )
+        return TextGenerationResult(text=text, usage=usage)
+
+    async def generate_structured(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        response_model: type[TModel],
+        temperature: float = 0.2,
+        max_output_tokens: int | None = None,
+    ) -> StructuredGenerationResult[TModel]:
+        def _parse_model(
+            raw_text: str, active_model: str, finish_reason: str, tok: int
+        ) -> TModel:
+            cleaned_json = _strip_json_fences(raw_text)
+            try:
+                return response_model.model_validate_json(cleaned_json)
+            except ValidationError as exc:
+                if "MAX_TOKENS" in finish_reason:
+                    raise AIInvalidResponseError(
+                        f"Output from '{active_model}' was truncated at max_output_tokens ({tok}) before completing valid JSON."
+                    ) from exc
+                raise AIInvalidResponseError(
+                    f"AI response from '{active_model}' failed structured schema validation: "
+                    f"{exc.error_count()} validation error(s)."
+                ) from exc
+
+        parsed, raw_text, usage = await self._execute_with_resilience(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            response_model=response_model,
+            parser=_parse_model,
+            temperature=temperature,
+            max_output_tokens=max_output_tokens,
+        )
+        return StructuredGenerationResult(parsed=parsed, raw_text=raw_text, usage=usage)

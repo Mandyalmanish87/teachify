@@ -354,6 +354,72 @@ def test_retry_after_header_parsing():
 
 
 @pytest.mark.anyio
+async def test_gemini_provider_text_generation_and_non_secret_status():
+    secret = "super-secret-api-key-should-never-leak"
+
+    def fake_client():
+        def generate_content(**kwargs):
+            return SimpleNamespace(
+                text="Voltage-divider biasing uses a base resistor divider to stabilize the Q-point.",
+                usage_metadata=SimpleNamespace(prompt_token_count=90, candidates_token_count=20),
+                candidates=[SimpleNamespace(finish_reason="STOP")],
+            )
+
+        return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+
+    provider = GeminiProvider(
+        api_key=secret,
+        model="gemini-3.7-flash",
+        fallback_models=["gemini-3.1-flash-lite"],
+        client_factory=fake_client,
+    )
+    status = provider.get_status()
+    assert status.configured is True
+    assert status.available is True
+    assert status.primary_model == "gemini-3.7-flash"
+    assert status.fallback_models == ("gemini-3.1-flash-lite",)
+    assert secret not in str(status)
+
+    result = await provider.generate_text(system_prompt="Be concise.", user_prompt="Explain biasing.")
+    assert "Q-point" in result.text
+    assert result.usage.provider == "gemini"
+    assert result.usage.input_tokens == 90
+
+
+@pytest.mark.anyio
+async def test_gemini_provider_contextual_response_composes_history_and_context():
+    captured_prompts = []
+
+    def fake_client():
+        def generate_content(**kwargs):
+            captured_prompts.append(kwargs["contents"])
+            return SimpleNamespace(
+                text='{"topic": "Base Loop", "score": 8}',
+                usage_metadata=SimpleNamespace(prompt_token_count=110, candidates_token_count=30),
+                candidates=[SimpleNamespace(finish_reason="STOP")],
+            )
+
+        return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+
+    provider = GeminiProvider(
+        api_key="test-key",
+        model="gemini-3.7-flash",
+        client_factory=fake_client,
+    )
+    res = await provider.generate_contextual_response(
+        system_prompt="Use PDF evidence.",
+        context_block="--- [PAGE 17] --- Voltage divider bias.",
+        user_question="What sets Vth?",
+        response_model=_SampleSchema,
+        conversation_history=[("user", "Reviewing Chapter 4"), ("assistant", "Focusing on Q-point.")],
+    )
+    assert res.parsed.topic == "Base Loop"
+    assert "PAGE 17" in captured_prompts[0]
+    assert "Reviewing Chapter 4" in captured_prompts[0]
+    assert "What sets Vth?" in captured_prompts[0]
+
+
+@pytest.mark.anyio
 @pytest.mark.skipif(
     os.getenv("RUN_LIVE_GEMINI_TESTS") != "1" or not os.getenv("GEMINI_API_KEY"),
     reason="Optional manual test: set GEMINI_API_KEY and RUN_LIVE_GEMINI_TESTS=1 to run live.",

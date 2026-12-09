@@ -1,5 +1,6 @@
 """Builds bounded, citation-grounded prompt context from stored PDF documents."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 import re
 from typing import Literal
@@ -7,6 +8,7 @@ from typing import Literal
 from app.core.exceptions import (
     DocumentNotFoundError,
     DocumentUnprocessableForLessonError,
+    InvalidDocumentError,
     SectionNotFoundError,
 )
 from app.db.document_repository import DocumentRepository
@@ -28,8 +30,11 @@ _STOPWORDS = frozenset(
         "which",
         "when",
         "where",
-        "how",
-        "why",
+        "who",
+        "whom",
+        "whose",
+        "does",
+        "did",
         "are",
         "was",
         "were",
@@ -38,12 +43,37 @@ _STOPWORDS = frozenset(
         "could",
         "should",
         "would",
+        "how",
+        "why",
+        "there",
+        "their",
+        "have",
+        "has",
+        "had",
+        "not",
+        "you",
+        "your",
+        "its",
+        "use",
+        "using",
+        "used",
         "learn",
         "study",
         "understand",
         "explain",
+        "describe",
+        "tell",
+        "show",
+        "find",
+        "give",
         "focus",
         "please",
+        "page",
+        "pages",
+        "chapter",
+        "section",
+        "pdf",
+        "document",
     }
 )
 
@@ -86,9 +116,92 @@ class TopicContext:
         return [page.page_number for page in self.pages_included]
 
 
+@dataclass(frozen=True)
+class QuestionContext:
+    """Bounded, diagnostic-rich document context built for grounded Tutor Q&A."""
+
+    document: DocumentDetail
+    question: str
+    pages_included: list[ContextPageSlice]
+    matched_keywords: list[str]
+    ocr_needed_pages_skipped: list[int]
+    empty_pages_skipped: list[int]
+    has_relevant_matches: bool
+    context_chars: int
+    truncated: bool
+    rendered_context: str
+
+    @property
+    def page_numbers(self) -> list[int]:
+        return [page.page_number for page in self.pages_included]
+
+
+def _extract_ordered_tokens(query_text: str) -> list[str]:
+    ordered: list[str] = []
+    for raw in _TOKEN_RE.findall(query_text.lower()):
+        if raw not in _STOPWORDS:
+            ordered.append(raw)
+    return ordered
+
+
 def _extract_keywords(query_text: str) -> set[str]:
-    tokens = {tok.lower() for tok in _TOKEN_RE.findall(query_text)}
-    return {tok for tok in tokens if tok not in _STOPWORDS}
+    return set(_extract_ordered_tokens(query_text))
+
+
+def _extract_phrases(query_text: str) -> list[str]:
+    tokens = _extract_ordered_tokens(query_text)
+    phrases: list[str] = []
+    seen: set[str] = set()
+    for idx in range(len(tokens) - 1):
+        phrase = f"{tokens[idx]} {tokens[idx + 1]}"
+        if phrase not in seen:
+            seen.add(phrase)
+            phrases.append(phrase)
+    # Also capture explicit hyphenated terms normalized as spaces (e.g. "voltage-divider").
+    for match in re.findall(r"[a-z0-9]+-[a-z0-9-]+", query_text.lower()):
+        normalized = match.replace("-", " ")
+        if normalized not in seen:
+            seen.add(normalized)
+            phrases.append(normalized)
+    return phrases
+
+
+def _score_page_text_relevance(
+    *,
+    page: DocumentPage,
+    covering_sections: list[DocumentSection],
+    keywords: set[str],
+    phrases: list[str],
+) -> tuple[float, list[str]]:
+    if not keywords and not phrases:
+        return 0.0, []
+
+    lowered_text = re.sub(r"\s+", " ", page.text.lower())
+    section_text = " ".join(sec.title.lower() for sec in covering_sections).replace("-", " ")
+
+    matched_kws: list[str] = []
+    score = 0.0
+    for kw in sorted(keywords):
+        suffix = r"(?:s|es|ed|ing|er|ers)?" if len(kw) >= 4 else r"(?:s)?"
+        kw_pattern = re.compile(rf"\b{re.escape(kw)}{suffix}\b")
+        text_hits = len(kw_pattern.findall(lowered_text))
+        sec_hits = len(kw_pattern.findall(section_text))
+        if text_hits > 0 or sec_hits > 0:
+            matched_kws.append(kw)
+        if text_hits > 0:
+            score += 4.5 + min(3, text_hits) * 1.5
+        if sec_hits > 0:
+            score += 4.0
+
+    normalized_text = lowered_text.replace("-", " ")
+    for phrase in phrases:
+        phrase_pattern = re.compile(rf"\b{re.escape(phrase)}\b")
+        if phrase_pattern.search(normalized_text):
+            score += 8.0
+        if phrase_pattern.search(section_text):
+            score += 6.0
+
+    return score, matched_kws
 
 
 def _trim_page_text(text: str, char_budget: int) -> tuple[str, bool]:
@@ -293,6 +406,144 @@ class DocumentContextBuilder:
             rendered_context="\n".join(lines).strip(),
         )
 
+    def build_question_context(
+        self,
+        *,
+        document_id: str,
+        question: str,
+        page_constraints: list[int] | None = None,
+        conversation_history: Sequence[tuple[str, str]] = (),
+        max_chars: int | None = None,
+        max_pages: int | None = None,
+    ) -> QuestionContext:
+        """Retrieve relevant persisted pages for a student question respecting budgets."""
+        document = self.repository.get_document(document_id)
+        if document is None:
+            raise DocumentNotFoundError(document_id)
+
+        if document.extraction_status == "failed":
+            raise DocumentUnprocessableForLessonError(
+                "Text extraction failed for this PDF. Retry extraction before asking document questions."
+            )
+
+        ocr_needed_pages = [p.page_number for p in document.pages if p.needs_ocr]
+        empty_pages = [
+            p.page_number
+            for p in document.pages
+            if not (p.has_meaningful_text and p.text.strip()) and not p.needs_ocr
+        ]
+        non_empty_pages = [
+            p
+            for p in document.pages
+            if p.char_count > 0 and p.text.strip() and not p.needs_ocr
+        ]
+        if not document.has_selectable_text or not non_empty_pages:
+            raise DocumentUnprocessableForLessonError(
+                "This PDF contains no selectable extracted text (scanned/image-only or empty). "
+                "Cannot answer grounded questions without extracted page text."
+            )
+
+        if page_constraints:
+            allowed = {p for p in page_constraints if 1 <= p <= document.page_count}
+            if not allowed:
+                raise InvalidDocumentError(
+                    f"Requested page constraints fall outside document page bounds (1–{document.page_count}).",
+                    status_code=422,
+                    code="invalid_page_constraints",
+                )
+            candidate_pool = [p for p in non_empty_pages if p.page_number in allowed]
+        else:
+            candidate_pool = non_empty_pages
+
+        char_budget = max_chars or min(self.default_max_chars, 16000)
+        page_budget = max_pages or min(self.default_max_pages, 6)
+
+        history_hint = " ".join(text for role, text in list(conversation_history)[-2:] if role == "user")
+        combined_query = f"{question} {history_hint}".strip()
+        primary_keywords = _extract_keywords(question)
+        keywords = primary_keywords or _extract_keywords(combined_query)
+        phrases = _extract_phrases(question)
+
+        sections_by_page: dict[int, list[DocumentSection]] = {}
+        for sec in document.sections:
+            for p_num in range(sec.page_start, sec.page_end + 1):
+                sections_by_page.setdefault(p_num, []).append(sec)
+
+        scored: list[tuple[float, int, DocumentPage]] = []
+        matched_keywords_set: set[str] = set()
+        for page in candidate_pool:
+            score, matched_kws = _score_page_text_relevance(
+                page=page,
+                covering_sections=sections_by_page.get(page.page_number, []),
+                keywords=keywords,
+                phrases=phrases,
+            )
+            if score > 0:
+                matched_keywords_set.update(matched_kws)
+                scored.append((score, -page.page_number, page))
+
+        if not scored:
+            return QuestionContext(
+                document=document,
+                question=question,
+                pages_included=[],
+                matched_keywords=[],
+                ocr_needed_pages_skipped=ocr_needed_pages,
+                empty_pages_skipped=empty_pages,
+                has_relevant_matches=False,
+                context_chars=0,
+                truncated=False,
+                rendered_context=(
+                    f"NO_RELEVANT_SOURCE_MATCHES for document '{document.metadata.title or document.filename}' "
+                    f"(pages={document.page_count}). Do NOT invent PDF citations or claim facts are supported by the document."
+                ),
+            )
+
+        scored.sort(reverse=True)
+        pool_by_num = {p.page_number: p for p in candidate_pool}
+        selected_pages: dict[int, DocumentPage] = {}
+
+        # Include top matched pages first, plus adjacent continuation pages (p+1, p-1) up to budget.
+        for _, _, page in scored:
+            if len(selected_pages) >= page_budget:
+                break
+            selected_pages[page.page_number] = page
+
+        if len(selected_pages) < page_budget:
+            top_nums = [entry[2].page_number for entry in scored[:3]]
+            for p_num in top_nums:
+                for adj in (p_num + 1, p_num - 1):
+                    if len(selected_pages) >= page_budget:
+                        break
+                    if adj in pool_by_num and adj not in selected_pages:
+                        selected_pages[adj] = pool_by_num[adj]
+
+        chosen_ordered = [selected_pages[n] for n in sorted(selected_pages.keys())]
+        slices, was_trimmed = _pack_pages(
+            chosen_ordered, max_chars=char_budget, max_pages=page_budget
+        )
+        was_truncated = was_trimmed or (len(slices) < len(scored))
+
+        rendered = self._render_context(
+            document=document,
+            selected_section=None,
+            pages_included=slices,
+            strategy="question_keyword_and_adjacent",
+            truncated=was_truncated,
+        )
+        return QuestionContext(
+            document=document,
+            question=question,
+            pages_included=slices,
+            matched_keywords=sorted(matched_keywords_set),
+            ocr_needed_pages_skipped=ocr_needed_pages,
+            empty_pages_skipped=empty_pages,
+            has_relevant_matches=True,
+            context_chars=sum(len(s.text) for s in slices),
+            truncated=was_truncated,
+            rendered_context=rendered,
+        )
+
     def _select_pages(
         self,
         *,
@@ -331,28 +582,37 @@ class DocumentContextBuilder:
             ]
             return slices, "full_document", False
 
-        # Large document retrieval: score pages by keyword hits, section starts, and coverage.
+        # Large document retrieval: score pages by phrase/keyword hits, section starts, and coverage.
         keywords = _extract_keywords(query_text)
+        phrases = _extract_phrases(query_text)
+        sections_by_page: dict[int, list[DocumentSection]] = {}
+        for sec in document.sections:
+            for p_num in range(sec.page_start, sec.page_end + 1):
+                sections_by_page.setdefault(p_num, []).append(sec)
+
         section_start_pages = {sec.page_start: sec.level for sec in document.sections}
         scored: list[tuple[float, int, DocumentPage]] = []
         total_non_empty = len(non_empty_pages)
 
         for idx, page in enumerate(non_empty_pages):
-            lowered = page.text.lower()
-            keyword_score = sum(min(4, lowered.count(kw)) for kw in keywords) * 3.0 if keywords else 0.0
+            kw_score, _ = _score_page_text_relevance(
+                page=page,
+                covering_sections=sections_by_page.get(page.page_number, []),
+                keywords=keywords,
+                phrases=phrases,
+            )
             section_bonus = 0.0
             if page.page_number in section_start_pages:
                 level = section_start_pages[page.page_number]
                 section_bonus = 4.0 if level == 1 else 2.5
 
-            # Ensure representation across intro, evenly spaced body intervals, and conclusion.
             anchor_bonus = 0.0
             if idx == 0 or idx == total_non_empty - 1:
                 anchor_bonus = 3.5
             elif page_budget > 2 and idx % max(1, total_non_empty // max(1, page_budget - 2)) == 0:
                 anchor_bonus = 1.8
 
-            score = keyword_score + section_bonus + anchor_bonus
+            score = kw_score + section_bonus + anchor_bonus
             scored.append((score, -page.page_number, page))
 
         scored.sort(reverse=True)
