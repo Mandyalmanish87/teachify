@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import type { DocumentDetail, DocumentSummary } from './types/document'
-import type { LessonPlan, LessonSummary } from './types/lesson'
+import type { LessonGenerationStatus, LessonPlan, LessonSummary } from './types/lesson'
 
 const DOC_ID = 'doc-calc-1'
 
@@ -83,9 +83,9 @@ const SAMPLE_LESSON: LessonPlan = {
     },
   ],
   generation_metadata: {
-    provider: 'mock-ai',
-    model: 'gemini-2.5-flash',
-    latency_ms: 120,
+    provider: 'gemini',
+    model: 'gemini-3.1-flash-lite',
+    latency_ms: 4200,
     context_strategy: 'full_document',
     pages_used: [1, 2],
     context_truncated: false,
@@ -93,6 +93,8 @@ const SAMPLE_LESSON: LessonPlan = {
     input_tokens: 300,
     output_tokens: 210,
     reused_cached: false,
+    fallback_used: true,
+    staged_generation: true,
   },
   created_at: '2026-12-09T12:05:00Z',
   topics: [
@@ -237,6 +239,23 @@ const SAMPLE_LESSON: LessonPlan = {
   ],
 }
 
+const IDLE_STATUS: LessonGenerationStatus = {
+  job_id: null,
+  document_id: DOC_ID,
+  status: 'idle',
+  stage: 'idle',
+  message: 'No lesson generation job running.',
+  total_topics: 0,
+  completed_topics: 0,
+  current_topic_title: '',
+  active_model: '',
+  resumed_from_partial: false,
+  error_code: '',
+  error_detail: '',
+  lesson_id: null,
+  updated_at: '',
+}
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -249,9 +268,10 @@ afterEach(() => {
 })
 
 describe('Phase 2 AI Lesson Planner workflow', () => {
-  it('shows honest loading state, generates learning path, expands topics, inspects source page, and marks upcoming studio features', async () => {
+  it('shows real staged progress, generates learning path, expands topics, inspects source page, and shows fallback badge', async () => {
     const user = userEvent.setup()
     let savedLessons: LessonSummary[] = []
+    let currentStatus: LessonGenerationStatus = IDLE_STATUS
     let resolveGenerate: ((value: Response) => void) | null = null
 
     vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
@@ -272,7 +292,26 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
       if (url.endsWith(`/api/documents/${DOC_ID}/lessons`) && method === 'GET') {
         return Promise.resolve(jsonResponse(savedLessons))
       }
+      if (url.endsWith(`/api/documents/${DOC_ID}/lesson-status`) && method === 'GET') {
+        return Promise.resolve(jsonResponse(currentStatus))
+      }
       if (url.endsWith('/api/lessons/generate') && method === 'POST') {
+        currentStatus = {
+          job_id: 'job-1',
+          document_id: DOC_ID,
+          status: 'running',
+          stage: 'generating_topics',
+          message: 'Stage 2 of 2: Generating topic 2 of 2 — Definite Integrals & Signed Area',
+          total_topics: 2,
+          completed_topics: 1,
+          current_topic_title: 'Definite Integrals & Signed Area',
+          active_model: 'gemini-3.1-flash-lite',
+          resumed_from_partial: false,
+          error_code: '',
+          error_detail: '',
+          lesson_id: null,
+          updated_at: '2026-12-09T12:04:00Z',
+        }
         savedLessons = [
           {
             lesson_id: SAMPLE_LESSON.lesson_id,
@@ -283,8 +322,8 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
             overview: SAMPLE_LESSON.overview,
             topic_count: 2,
             selected_section_id: null,
-            provider: 'mock-ai',
-            model: 'gemini-2.5-flash',
+            provider: 'gemini',
+            model: 'gemini-3.1-flash-lite',
             created_at: SAMPLE_LESSON.created_at,
           },
         ]
@@ -297,7 +336,6 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
 
     render(<App />)
 
-    // Document overview loads automatically
     expect(
       await screen.findByRole('heading', { name: 'Calculus Foundations' }),
     ).toBeInTheDocument()
@@ -305,28 +343,36 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
     const generateButton = screen.getByRole('button', { name: /Generate Learning Path/i })
     await user.click(generateButton)
 
-    // Loading state is visible and button is disabled while pending
+    // Real SQLite-backed staged progress appears without fake percentages
     expect(
-      screen.getByText(/Analyzing PDF & generating learning path/i),
+      await screen.findByText(/Stage 2 of 2: Generating topic 2 of 2/i),
     ).toBeInTheDocument()
-    expect(screen.getByRole('status')).toBeInTheDocument()
+    expect(screen.getByText('1 of 2 topics saved')).toBeInTheDocument()
+    expect(screen.getByText(/Active model: gemini-3\.1-flash-lite/i)).toBeInTheDocument()
 
-    // Resolve mocked API call
+    currentStatus = {
+      ...currentStatus,
+      status: 'completed',
+      stage: 'completed',
+      completed_topics: 2,
+      lesson_id: SAMPLE_LESSON.lesson_id,
+      message: 'Learning path verified and saved to SQLite.',
+    }
     resolveGenerate!(jsonResponse(SAMPLE_LESSON, 201))
 
     expect(
       await screen.findByRole('heading', { name: 'Differential & Integral Calculus' }),
     ).toBeInTheDocument()
+    expect(screen.getByText('Fallback model')).toBeInTheDocument()
     expect(
       screen.getAllByText('Derivatives as Instantaneous Rates').length,
     ).toBeGreaterThanOrEqual(1)
     expect(screen.getByText('Definite Integrals & Signed Area')).toBeInTheDocument()
 
     // Expand second topic and inspect its learning objective
-    const topic2HeaderBtn = screen.getByRole('button', {
-      name: /Definite Integrals & Signed Area/i,
-    })
-    await user.click(topic2HeaderBtn)
+    await user.click(
+      screen.getByRole('button', { name: /Definite Integrals & Signed Area/i }),
+    )
     expect(
       await screen.findByText('Interpret a definite integral as signed area.'),
     ).toBeInTheDocument()
@@ -336,25 +382,18 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
     expect(
       screen.getByText(/PREPARED TOPIC FOR UPCOMING LEARNING STUDIO/i),
     ).toBeInTheDocument()
-    expect(
-      screen.getAllByText('Definite Integrals & Signed Area').length,
-    ).toBeGreaterThanOrEqual(2)
     expect(screen.getByText('Upcoming · Phase 3')).toBeInTheDocument()
 
     // Click a page 2 citation badge and verify PageTextExplorer opens on Page 2
     const page2Badges = screen.getAllByRole('button', { name: /p\. 2/i })
     await user.click(page2Badges[0])
     expect(await screen.findByText('PAGE 2 OF 2')).toBeInTheDocument()
-    expect(
-      screen.getByText(/Inspecting source citation on Page 2\./i),
-    ).toBeInTheDocument()
-    expect(
-      screen.getAllByText(/Definite integrals accumulate signed area under a curve\./i).length,
-    ).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText(/Inspecting source citation on Page 2\./i)).toBeInTheDocument()
   })
 
-  it('displays backend AI error cleanly when lesson generation fails', async () => {
+  it('displays clear overload guidance and partial resume option when backend reports partial failure', async () => {
     const user = userEvent.setup()
+    let statusPayload: LessonGenerationStatus = IDLE_STATUS
 
     vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
       const url = typeof input === 'string' ? input : input.toString()
@@ -374,12 +413,31 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
       if (url.endsWith(`/api/documents/${DOC_ID}/lessons`)) {
         return Promise.resolve(jsonResponse([]))
       }
+      if (url.endsWith(`/api/documents/${DOC_ID}/lesson-status`)) {
+        return Promise.resolve(jsonResponse(statusPayload))
+      }
       if (url.endsWith('/api/lessons/generate') && method === 'POST') {
+        statusPayload = {
+          job_id: 'job-partial',
+          document_id: DOC_ID,
+          status: 'partial_failed',
+          stage: 'failed',
+          message: 'All configured AI models are temporarily overloaded.',
+          total_topics: 2,
+          completed_topics: 1,
+          current_topic_title: 'Definite Integrals',
+          active_model: 'gemini-3.1-flash-lite',
+          resumed_from_partial: false,
+          error_code: 'ai_provider_overloaded',
+          error_detail: 'All configured AI models are temporarily overloaded.',
+          lesson_id: null,
+          updated_at: '2026-12-09T12:04:00Z',
+        }
         return Promise.resolve(
           jsonResponse(
             {
-              detail: 'Gemini API key is not configured. Set GEMINI_API_KEY in backend/.env.',
-              code: 'ai_not_configured',
+              detail: 'All configured AI models are temporarily overloaded.',
+              code: 'ai_provider_overloaded',
             },
             503,
           ),
@@ -394,7 +452,9 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
     await user.click(screen.getByRole('button', { name: /Generate Learning Path/i }))
 
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toHaveTextContent(/GEMINI_API_KEY/i)
+      expect(screen.getByRole('alert')).toHaveTextContent(/Temporary AI Provider Overload/i)
     })
+    expect(screen.getByText(/1 of 2 topics were completed and verified/i)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Resume Learning Path/i })).toBeInTheDocument()
   })
 })

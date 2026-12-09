@@ -1,14 +1,20 @@
 import { useEffect, useState } from 'react'
-import { Loader2, RefreshCw, Sparkles } from 'lucide-react'
+import { AlertCircle, Loader2, PlayCircle, RefreshCw, Sparkles } from 'lucide-react'
 import type { DocumentDetail } from '../../types/document'
-import type { LessonPreferences, LessonSummary } from '../../types/lesson'
+import type {
+  LessonErrorInfo,
+  LessonGenerationStatus,
+  LessonPreferences,
+  LessonSummary,
+} from '../../types/lesson'
 
 interface LessonGeneratorCardProps {
   document: DocumentDetail
   lessons: LessonSummary[]
   activeLessonId: string | null
   generating: boolean
-  error: string
+  generationStatus: LessonGenerationStatus | null
+  errorInfo: LessonErrorInfo | null
   onGenerate: (params: {
     selectedSectionId: string | null
     preferences: LessonPreferences
@@ -22,7 +28,8 @@ export function LessonGeneratorCard({
   lessons,
   activeLessonId,
   generating,
-  error,
+  generationStatus,
+  errorInfo,
   onGenerate,
   onSelectSavedLesson,
 }: LessonGeneratorCardProps) {
@@ -37,6 +44,10 @@ export function LessonGeneratorCard({
   }, [document.document_id])
 
   const canGenerate = document.has_selectable_text && !generating
+  const hasPartialProgress =
+    !generating &&
+    generationStatus?.status === 'partial_failed' &&
+    generationStatus.completed_topics > 0
 
   async function submit(forceRegenerate: boolean) {
     if (!canGenerate) return
@@ -63,8 +74,8 @@ export function LessonGeneratorCard({
             Build a structured learning path
           </h3>
           <p className="m-0 text-xs text-[#6e6f66]">
-            Organizes this PDF into prerequisite-ordered topics, objectives, key definitions, and
-            page-cited checkpoints.
+            Runs staged generation (outline first, then topic-by-topic with page-scoped context
+            and SQLite checkpoint recovery).
           </p>
         </div>
 
@@ -211,6 +222,11 @@ export function LessonGeneratorCard({
               <Loader2 className="h-4 w-4 animate-spin" />
               <span>Analyzing PDF & generating learning path…</span>
             </>
+          ) : hasPartialProgress ? (
+            <>
+              <PlayCircle className="h-4 w-4" />
+              <span>Resume Learning Path</span>
+            </>
           ) : (
             <>
               <Sparkles className="h-4 w-4" />
@@ -219,7 +235,7 @@ export function LessonGeneratorCard({
           )}
         </button>
 
-        {activeLessonId && (
+        {(activeLessonId || hasPartialProgress) && (
           <button
             type="button"
             disabled={!canGenerate}
@@ -227,7 +243,7 @@ export function LessonGeneratorCard({
             className="inline-flex cursor-pointer items-center gap-1.5 rounded-[7px] border border-[#d6d0c2] bg-[#f7f5ef] px-3.5 py-2.5 text-xs font-medium text-[#3b3e36] hover:bg-[#ede9dd] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            <span>Regenerate fresh</span>
+            <span>{hasPartialProgress ? 'Start over fresh' : 'Regenerate fresh'}</span>
           </button>
         )}
       </div>
@@ -241,19 +257,52 @@ export function LessonGeneratorCard({
       {generating && (
         <div
           role="status"
-          className="mt-3 rounded-[8px] border border-[#e3dccb] bg-[#f7f3e8] px-3.5 py-2.5 text-xs text-[#595345]"
+          className="mt-3 rounded-[8px] border border-[#e3dccb] bg-[#f7f3e8] px-3.5 py-3 text-xs text-[#4f493b]"
         >
-          Building bounded source context, calling the backend AI provider, and verifying every
-          source page citation against SQLite…
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="font-medium text-[#2f2b22]">
+              {generationStatus?.message ||
+                'Building bounded source context and starting Stage 1 outline analysis…'}
+            </strong>
+            {generationStatus && generationStatus.total_topics > 0 && (
+              <span className="rounded bg-[#eae2ce] px-2 py-0.5 font-mono text-[10px] text-[#5e5138]">
+                {generationStatus.completed_topics} of {generationStatus.total_topics} topics saved
+              </span>
+            )}
+          </div>
+          {generationStatus?.active_model && (
+            <p className="mt-1 mb-0 font-mono text-[10px] text-[#756b56]">
+              Active model: {generationStatus.active_model}
+              {generationStatus.resumed_from_partial ? ' · Resumed from SQLite checkpoint' : ''}
+            </p>
+          )}
         </div>
       )}
 
-      {error && (
+      {hasPartialProgress && generationStatus && (
+        <div className="mt-3 rounded-[8px] border border-[#e2cfa9] bg-[#faf2e1] px-3.5 py-2.5 text-xs text-[#6f4c1f]">
+          <strong>Partial progress saved in SQLite:</strong> {generationStatus.completed_topics} of{' '}
+          {generationStatus.total_topics} topics were completed and verified. Click{' '}
+          <strong>Resume Learning Path</strong> to finish the remaining topics without redoing
+          earlier ones.
+        </div>
+      )}
+
+      {errorInfo && (
         <div
           role="alert"
-          className="mt-3 rounded-[8px] border border-[#e3c3be] bg-[#fbefed] px-3.5 py-2.5 text-xs leading-relaxed text-[#8f2e24]"
+          className="mt-3 rounded-[8px] border border-[#e3c3be] bg-[#fbefed] px-3.5 py-3 text-xs leading-relaxed text-[#8f2e24]"
         >
-          {error}
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#9c3227]" />
+            <div>
+              <strong className="block font-semibold text-[#782118]">{errorInfo.title}</strong>
+              <p className="mt-0.5 mb-0">{errorInfo.message}</p>
+              {errorInfo.guidance && (
+                <p className="mt-1 mb-0 text-[11px] text-[#6e3a33]">{errorInfo.guidance}</p>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </section>

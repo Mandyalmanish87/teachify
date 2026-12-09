@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, BookOpenText, Loader2, Sparkles } from 'lucide-react'
+import { ApiError } from './api/client'
 import {
   deleteDocument,
   fetchHealth,
@@ -7,7 +8,12 @@ import {
   listDocuments,
   uploadDocument,
 } from './api/documents'
-import { generateLesson, getLesson, listDocumentLessons } from './api/lessons'
+import {
+  generateLesson,
+  getLesson,
+  getLessonGenerationStatus,
+  listDocumentLessons,
+} from './api/lessons'
 import { DocumentLibrary } from './components/DocumentLibrary'
 import { DocumentOverview } from './components/DocumentOverview'
 import { LessonGeneratorCard } from './components/LessonPlanner/LessonGeneratorCard'
@@ -17,9 +23,94 @@ import { SectionOutline } from './components/SectionOutline'
 import { TopBar } from './components/TopBar'
 import { UploadPanel } from './components/UploadPanel'
 import type { DocumentDetail, DocumentSummary, HealthStatus } from './types/document'
-import type { LessonPlan, LessonPreferences, LessonSummary } from './types/lesson'
+import type {
+  LessonErrorInfo,
+  LessonGenerationStatus,
+  LessonPlan,
+  LessonPreferences,
+  LessonSummary,
+} from './types/lesson'
 
 type WorkspaceTab = 'learning-path' | 'source'
+
+function describeLessonError(err: unknown): LessonErrorInfo {
+  const fallbackMessage =
+    err instanceof Error ? err.message : 'Failed to generate learning path.'
+  const code = err instanceof ApiError ? err.code : 'api_error'
+
+  switch (code) {
+    case 'ai_provider_overloaded':
+      return {
+        code,
+        title: 'Temporary AI Provider Overload',
+        message: fallbackMessage,
+        guidance:
+          'Upstream models are currently busy. Any completed topics remain saved in SQLite—click Resume or retry in a few moments.',
+      }
+    case 'ai_timeout':
+      return {
+        code,
+        title: 'AI Request Timed Out',
+        message: fallbackMessage,
+        guidance:
+          'The model did not finish within the request deadline. Saved topics can be resumed without starting over.',
+      }
+    case 'ai_invalid_model':
+      return {
+        code,
+        title: 'Unavailable or Unsupported Model',
+        message: fallbackMessage,
+        guidance:
+          'Verify GEMINI_MODEL and GEMINI_FALLBACK_MODELS in backend/.env point to accessible models.',
+      }
+    case 'ai_authentication_failed':
+      return {
+        code,
+        title: 'API Authentication Failure',
+        message: fallbackMessage,
+        guidance: 'Verify GEMINI_API_KEY in backend/.env on the server.',
+      }
+    case 'ai_not_configured':
+      return {
+        code,
+        title: 'AI Provider Not Configured',
+        message: fallbackMessage,
+        guidance: 'Add a valid GEMINI_API_KEY in backend/.env and restart the backend.',
+      }
+    case 'ai_quota_exceeded':
+      return {
+        code,
+        title: 'AI Quota or Rate Limit Exhausted',
+        message: fallbackMessage,
+        guidance:
+          'Wait briefly before retrying or configure additional accessible fallback models.',
+      }
+    case 'ai_invalid_response':
+      return {
+        code,
+        title: 'Invalid Structured Response',
+        message: fallbackMessage,
+        guidance:
+          'Output failed strict schema or PDF page-citation verification, so invalid data was discarded.',
+      }
+    case 'document_no_selectable_text':
+    case 'invalid_document':
+    case 'section_not_found':
+      return {
+        code,
+        title: 'Document Processing Issue',
+        message: fallbackMessage,
+        guidance: 'Ensure the selected PDF or section contains extracted selectable text.',
+      }
+    default:
+      return {
+        code,
+        title: 'Lesson Generation Failed',
+        message: fallbackMessage,
+        guidance: 'Check backend logs or retry generating the learning path.',
+      }
+  }
+}
 
 export default function App() {
   const [health, setHealth] = useState<HealthStatus | null>(null)
@@ -39,15 +130,20 @@ export default function App() {
   const [lessons, setLessons] = useState<LessonSummary[]>([])
   const [activeLesson, setActiveLesson] = useState<LessonPlan | null>(null)
   const [generatingLesson, setGeneratingLesson] = useState(false)
-  const [lessonError, setLessonError] = useState('')
+  const [generationStatus, setGenerationStatus] = useState<LessonGenerationStatus | null>(null)
+  const [lessonErrorInfo, setLessonErrorInfo] = useState<LessonErrorInfo | null>(null)
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null)
 
   const loadLessonsForDocument = useCallback(async (documentId: string) => {
-    setLessonError('')
+    setLessonErrorInfo(null)
     setSelectedTopicId(null)
     try {
-      const summaries = await listDocumentLessons(documentId)
+      const [summaries, status] = await Promise.all([
+        listDocumentLessons(documentId),
+        getLessonGenerationStatus(documentId).catch(() => null),
+      ])
       setLessons(summaries)
+      setGenerationStatus(status)
       if (summaries[0]) {
         const latestPlan = await getLesson(summaries[0].lesson_id)
         setActiveLesson(latestPlan)
@@ -58,7 +154,8 @@ export default function App() {
     } catch (err) {
       setLessons([])
       setActiveLesson(null)
-      setLessonError(err instanceof Error ? err.message : 'Unable to load saved learning paths.')
+      setGenerationStatus(null)
+      setLessonErrorInfo(describeLessonError(err))
     }
   }, [])
 
@@ -79,6 +176,7 @@ export default function App() {
           setActiveDocument(null)
           setLessons([])
           setActiveLesson(null)
+          setGenerationStatus(null)
         }
       } catch (err) {
         setUploadError(err instanceof Error ? err.message : 'Unable to connect to backend.')
@@ -104,6 +202,33 @@ export default function App() {
     })()
   }, [refreshDocuments])
 
+  // Poll real SQLite-backed generation progress while lesson generation is active
+  useEffect(() => {
+    if (!generatingLesson || !activeDocument) return
+    let cancelled = false
+
+    const poll = async () => {
+      try {
+        const status = await getLessonGenerationStatus(activeDocument.document_id)
+        if (!cancelled) {
+          setGenerationStatus(status)
+        }
+      } catch {
+        // Ignore transient polling hiccups while main POST completes
+      }
+    }
+
+    void poll()
+    const timer = window.setInterval(() => {
+      void poll()
+    }, 1000)
+
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [generatingLesson, activeDocument])
+
   async function handleUpload(file: File) {
     setUploading(true)
     setUploadError('')
@@ -115,8 +240,9 @@ export default function App() {
       setReturnedFromCitation(false)
       setLessons([])
       setActiveLesson(null)
+      setGenerationStatus(null)
       setSelectedTopicId(null)
-      setLessonError('')
+      setLessonErrorInfo(null)
       const items = await listDocuments()
       setDocuments(items)
     } catch (err) {
@@ -161,6 +287,7 @@ export default function App() {
           setActiveDocument(null)
           setLessons([])
           setActiveLesson(null)
+          setGenerationStatus(null)
           setSelectedTopicId(null)
         }
       }
@@ -178,7 +305,7 @@ export default function App() {
   }) {
     if (!activeDocument) return
     setGeneratingLesson(true)
-    setLessonError('')
+    setLessonErrorInfo(null)
     try {
       const generated = await generateLesson({
         document_id: activeDocument.document_id,
@@ -188,25 +315,31 @@ export default function App() {
       })
       setActiveLesson(generated)
       setSelectedTopicId(generated.topics[0]?.id ?? null)
-      const summaries = await listDocumentLessons(activeDocument.document_id)
+      const [summaries, latestStatus] = await Promise.all([
+        listDocumentLessons(activeDocument.document_id),
+        getLessonGenerationStatus(activeDocument.document_id).catch(() => null),
+      ])
       setLessons(summaries)
+      setGenerationStatus(latestStatus)
     } catch (err) {
-      setLessonError(
-        err instanceof Error ? err.message : 'Failed to generate learning path.',
+      setLessonErrorInfo(describeLessonError(err))
+      const latestStatus = await getLessonGenerationStatus(activeDocument.document_id).catch(
+        () => null,
       )
+      setGenerationStatus(latestStatus)
     } finally {
       setGeneratingLesson(false)
     }
   }
 
   async function handleSelectSavedLesson(lessonId: string) {
-    setLessonError('')
+    setLessonErrorInfo(null)
     try {
       const plan = await getLesson(lessonId)
       setActiveLesson(plan)
       setSelectedTopicId(plan.topics[0]?.id ?? null)
     } catch (err) {
-      setLessonError(err instanceof Error ? err.message : 'Failed to load lesson plan.')
+      setLessonErrorInfo(describeLessonError(err))
     }
   }
 
@@ -321,7 +454,8 @@ export default function App() {
                     lessons={lessons}
                     activeLessonId={activeLesson?.lesson_id ?? null}
                     generating={generatingLesson}
-                    error={lessonError}
+                    generationStatus={generationStatus}
+                    errorInfo={lessonErrorInfo}
                     onGenerate={handleGenerateLesson}
                     onSelectSavedLesson={(id) => void handleSelectSavedLesson(id)}
                   />

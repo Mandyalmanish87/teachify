@@ -109,6 +109,8 @@ export interface GenerationMetadata {
   input_tokens: number | null
   output_tokens: number | null
   reused_cached: boolean
+  fallback_used?: boolean
+  staged_generation?: boolean
 }
 
 export type LessonDocumentType =
@@ -146,4 +148,36 @@ export interface LessonPlan {
   source_refs: SourceReference[]
   generation_metadata: GenerationMetadata
   created_at: string
+}
+
+export interface LessonGenerationStatus {
+  job_id: string | null
+  document_id: string
+  status: 'idle' | 'running' | 'partial_failed' | 'completed' | 'failed'
+  stage:
+    | 'idle'
+    | 'building_context'
+    | 'generating_outline'
+    | 'generating_topics'
+    | 'validating_citations'
+    | 'saving'
+    | 'completed'
+    | 'failed'
+  message: string
+  total_topics: number
+  completed_topics: number
+  current_topic_title: string
+  active_model: string
+  resumed_from_partial: boolean
+  error_code: string
+  error_detail: string
+  lesson_id: string | null
+  updated_at: string
+}
+
+export interface LessonErrorInfo {
+  code: string
+  title: string
+  message: string
+  guidance: string
 }

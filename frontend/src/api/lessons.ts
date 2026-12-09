@@ -1,4 +1,9 @@
-import type { LessonGenerateRequest, LessonPlan, LessonSummary } from '../types/lesson'
+import type {
+  LessonGenerateRequest,
+  LessonGenerationStatus,
+  LessonPlan,
+  LessonSummary,
+} from '../types/lesson'
 import { API_BASE, parseJsonOrThrow } from './client'
 
 export async function generateLesson(payload: LessonGenerateRequest): Promise<LessonPlan> {
@@ -20,4 +25,16 @@ export async function listDocumentLessons(documentId: string): Promise<LessonSum
     `${API_BASE}/api/documents/${encodeURIComponent(documentId)}/lessons`,
   )
   return parseJsonOrThrow<LessonSummary[]>(response, 'Failed to load saved learning paths.')
+}
+
+export async function getLessonGenerationStatus(
+  documentId: string,
+): Promise<LessonGenerationStatus> {
+  const response = await fetch(
+    `${API_BASE}/api/documents/${encodeURIComponent(documentId)}/lesson-status`,
+  )
+  return parseJsonOrThrow<LessonGenerationStatus>(
+    response,
+    'Failed to check lesson generation status.',
+  )
 }

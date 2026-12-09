@@ -42,6 +42,11 @@ export function LessonPlanPanel({
               <span className="font-mono text-[10px] text-[#77786e]">
                 {lesson.generation_metadata.provider} · {lesson.generation_metadata.model}
               </span>
+              {lesson.generation_metadata.fallback_used && (
+                <span className="rounded bg-[#f5ecd9] px-2 py-0.5 font-mono text-[10px] text-[#7c5625]">
+                  Fallback model
+                </span>
+              )}
               {lesson.generation_metadata.reused_cached && (
                 <span className="rounded bg-[#e6efe5] px-2 py-0.5 font-mono text-[10px] text-[#3d643d]">
                   Loaded from SQLite
