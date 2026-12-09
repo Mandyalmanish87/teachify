@@ -39,6 +39,7 @@ import type {
   TutorStructuredMessage,
 } from '../../types/conversation'
 import type { DocumentDetail, DocumentSection } from '../../types/document'
+import type { LectureContextSnapshot } from '../../types/lecture'
 import type { LessonPlan, LessonTopic, SourceReference } from '../../types/lesson'
 import type {
   CitationInspectionTarget,
@@ -62,6 +63,8 @@ interface TutorPanelProps {
   frames: BoardFrame[]
   activeStepIndex: number
   whiteboardContext?: WhiteboardContextSnapshot | null
+  lectureContext?: LectureContextSnapshot | null
+  externalPromptRequest?: { prompt: string; nonce: number } | null
   generating: boolean
   onSelectTopic: (topicId: string) => void
   onSelectStep: (index: number) => void
@@ -568,6 +571,8 @@ export function TutorPanel({
   frames,
   activeStepIndex,
   whiteboardContext = null,
+  lectureContext = null,
+  externalPromptRequest = null,
   generating,
   onSelectTopic,
   onSelectStep,
@@ -803,6 +808,7 @@ export function TutorPanel({
             teaching_mode: teachingMode,
             conversation_history: legacyHistory,
             whiteboard_context: whiteboardContext ?? undefined,
+            lecture_context: lectureContext ?? undefined,
           },
           controller.signal,
         )
@@ -841,6 +847,7 @@ export function TutorPanel({
           topic_id: activeTopic.id,
           client_request_id: reqId,
           whiteboard_context: whiteboardContext ?? undefined,
+          lecture_context: lectureContext ?? undefined,
         },
         controller.signal,
       )
@@ -925,6 +932,20 @@ export function TutorPanel({
       `Show a key equation or example for ${cleanTitle}.`,
     ]
   }, [activeTopic.title])
+
+  const lastHandledNonceRef = useRef<number>(0)
+  useEffect(() => {
+    if (
+      externalPromptRequest &&
+      externalPromptRequest.nonce > 0 &&
+      externalPromptRequest.nonce !== lastHandledNonceRef.current &&
+      externalPromptRequest.prompt.trim()
+    ) {
+      lastHandledNonceRef.current = externalPromptRequest.nonce
+      setFollowUp(externalPromptRequest.prompt.trim())
+      void runGroundedAsk(externalPromptRequest.prompt.trim())
+    }
+  }, [externalPromptRequest])
 
   const lastAssistantId = useMemo(() => {
     const assts = messages.filter((m) => m.role === 'assistant')
@@ -1024,11 +1045,15 @@ export function TutorPanel({
             <h3 className="mt-1 mb-0 font-serif text-base font-medium text-[#1f241d]">
               Ask a follow-up question
             </h3>
-            {whiteboardContext && (
+            {lectureContext ? (
+              <p className="mt-0.5 mb-0 font-mono text-[10px] text-[#355c37]">
+                Lecture aware · {lectureContext.section_title}: {lectureContext.segment_heading}
+              </p>
+            ) : whiteboardContext ? (
               <p className="mt-0.5 mb-0 font-mono text-[10px] text-[#436b4f]">
                 Board aware · Step {whiteboardContext.step_number}/{whiteboardContext.total_steps}: {whiteboardContext.step_title}
               </p>
-            )}
+            ) : null}
           </div>
 
           {conversationsSupported && (

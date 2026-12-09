@@ -202,6 +202,12 @@ class ConversationTutorService:
             )
             history = self._build_history_turns(conv.messages)
 
+            merged_priority_pages = list(priority_pages)
+            if request.lecture_context and request.lecture_context.source_pages:
+                for p in request.lecture_context.source_pages:
+                    if p not in merged_priority_pages:
+                        merged_priority_pages.insert(0, p)
+
             qa_req = GroundedAnswerRequest(
                 document_id=conv.document_id,
                 question=request.content,
@@ -211,11 +217,12 @@ class ConversationTutorService:
                 page_constraints=request.page_constraints,
                 conversation_history=history,
                 whiteboard_context=request.whiteboard_context,
+                lecture_context=request.lecture_context,
             )
             answer = await self.grounded_qa_service.answer_question(
                 qa_req,
                 lesson_context_override=lesson_ctx,
-                priority_pages=priority_pages,
+                priority_pages=merged_priority_pages,
             )
 
             # Generate a clean semantic title from the first question if still using a generic name.

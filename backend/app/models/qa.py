@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.core.exceptions import AIInvalidResponseError
 from app.models.document import DocumentDetail
+from app.models.lecture import LectureContextSnapshot
 from app.models.lesson import (
     MAX_LATEX_LENGTH,
     SourceReference,
@@ -44,6 +45,7 @@ class GroundedAnswerRequest(BaseModel):
     page_constraints: list[int] | None = None
     conversation_history: list[ConversationTurn] = Field(default_factory=list, max_length=10)
     whiteboard_context: WhiteboardContextSnapshot | None = None
+    lecture_context: LectureContextSnapshot | None = None
 
     @model_validator(mode="after")
     def validate_safety(self) -> "GroundedAnswerRequest":

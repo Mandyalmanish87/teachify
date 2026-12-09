@@ -66,6 +66,7 @@ interface TeachingWhiteboardProps {
   onInspectPage: (pageNumber: number, target?: CitationInspectionTarget) => void
   onRegenerateScene?: () => void
   activeRichVisualId?: string | null
+  externalRichVisual?: VisualComponentSpec | null
   onSelectRichVisual?: (visualId: string | null) => void
 }
 
@@ -98,6 +99,7 @@ export function TeachingWhiteboard({
   onInspectPage,
   onRegenerateScene,
   activeRichVisualId = null,
+  externalRichVisual = null,
   onSelectRichVisual,
 }: TeachingWhiteboardProps) {
   const [revealedHints, setRevealedHints] = useState<Record<string, boolean>>({})
@@ -135,6 +137,14 @@ export function TeachingWhiteboard({
   )
 
   const visibleFrames = showAllSteps ? frames : frames.slice(0, clampedIndex + 1)
+
+  const mergedRichVisuals: VisualComponentSpec[] = useMemo(() => {
+    const base = backendScene?.rich_visuals ?? []
+    if (!externalRichVisual || base.some((rv) => rv.id === externalRichVisual.id)) {
+      return base
+    }
+    return [externalRichVisual, ...base]
+  }, [backendScene, externalRichVisual])
 
   function handleRestartClick() {
     if (onRestart) {
@@ -366,7 +376,7 @@ export function TeachingWhiteboard({
       )}
 
       {/* Day 12 Visual Lens Selector (when rich visual schematics / plots / flowcharts exist on scene) */}
-      {(backendScene?.rich_visuals?.length ?? 0) > 0 && (
+      {mergedRichVisuals.length > 0 && (
         <div
           role="group"
           aria-label="Teaching visual lenses"
@@ -384,7 +394,7 @@ export function TeachingWhiteboard({
           >
             Progressive Board
           </button>
-          {(backendScene?.rich_visuals ?? []).map((rv: VisualComponentSpec) => (
+          {mergedRichVisuals.map((rv: VisualComponentSpec) => (
             <button
               key={rv.id}
               type="button"
@@ -404,9 +414,9 @@ export function TeachingWhiteboard({
       {/* Main dot-grid whiteboard canvas */}
       <div className="whiteboard-surface min-h-[460px] flex-1 space-y-5 p-4 sm:p-6">
         {activeRichVisualId &&
-        backendScene?.rich_visuals?.find((rv) => rv.id === activeRichVisualId) ? (
+        mergedRichVisuals.find((rv) => rv.id === activeRichVisualId) ? (
           <VisualComponentRenderer
-            spec={backendScene.rich_visuals.find((rv) => rv.id === activeRichVisualId)!}
+            spec={mergedRichVisuals.find((rv) => rv.id === activeRichVisualId)!}
             onInspectPage={(pg) => onInspectPage(pg)}
           />
         ) : (

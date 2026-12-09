@@ -761,7 +761,11 @@ export default function App() {
             citationTarget={citationTarget}
             returnedFromCitation={returnedFromCitation}
             citationReturnLabel={
-              citationReturnTab === 'knowledge' ? 'Back to Knowledge' : 'Back to Whiteboard'
+              citationReturnTab === 'knowledge'
+                ? 'Back to Knowledge'
+                : citationReturnTab === 'lecture'
+                  ? 'Back to Lecture'
+                  : 'Back to Whiteboard'
             }
             generatingLesson={generatingLesson}
             generationStatus={generationStatus}

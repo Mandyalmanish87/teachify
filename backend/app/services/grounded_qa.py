@@ -11,6 +11,7 @@ from app.db.document_repository import DocumentRepository
 from app.db.lesson_repository import LessonRepository
 from app.models.document import DocumentDetail
 from app.models.evidence import DocumentEvidenceUnit
+from app.models.lecture import LectureContextSnapshot
 from app.models.lesson import SourceReference, assert_safe_text
 from app.models.qa import (
     AIProviderStatusResponse,
@@ -204,11 +205,37 @@ def _format_whiteboard_note(wb: WhiteboardContextSnapshot | None) -> str:
     return "\n".join(lines)
 
 
+def _format_lecture_note(lec: LectureContextSnapshot | None) -> str:
+    if lec is None:
+        return ""
+    lines = [
+        f"ACTIVE_LECTURE ({lec.lecture_id}): {lec.lecture_title or lec.topic_title}"
+    ]
+    if lec.section_title:
+        lines.append(f"Current Section ({lec.section_id}): {lec.section_title}")
+    lines.append(
+        f"Current Segment ({lec.segment_type or 'explanation'} · {lec.segment_id}): {lec.segment_heading}"
+    )
+    if lec.segment_excerpt:
+        lines.append(f"Segment Summary: {lec.segment_excerpt[:550]}")
+    if lec.equations:
+        lines.append(f"Segment Equations: {'; '.join(lec.equations[:5])}")
+    if lec.visual_title:
+        lines.append(f"Segment Visual ({lec.visual_id or ''}): {lec.visual_title}")
+    if lec.previous_section_title or lec.previous_segment_heading:
+        prev_parts = [p for p in (lec.previous_section_title, lec.previous_segment_heading) if p]
+        lines.append(f"Previous Context: {' / '.join(prev_parts)}")
+    if lec.source_pages:
+        lines.append(f"Segment Pages: {lec.source_pages[:8]}")
+    return "\n".join(lines)
+
+
 def _bound_conversation_history(
     turns: list[ConversationTurn],
     *,
     lesson_summary: str = "",
     whiteboard_summary: str = "",
+    lecture_summary: str = "",
 ) -> list[tuple[str, str]]:
     bounded: list[tuple[str, str]] = []
     remaining = _MAX_HISTORY_CHARS
@@ -222,6 +249,11 @@ def _bound_conversation_history(
         clipped_wb = whiteboard_summary[:750]
         bounded.append(("system", clipped_wb))
         remaining -= len(clipped_wb)
+
+    if lecture_summary:
+        clipped_lec = lecture_summary[:850]
+        bounded.append(("system", clipped_lec))
+        remaining -= len(clipped_lec)
 
     for turn in turns[-_MAX_HISTORY_TURNS:]:
         text = turn.content.strip()
@@ -758,17 +790,25 @@ class GroundedQAService:
                 lesson_context_note = f"Active Lesson: {lesson.subject}{topic_part}"
 
         wb_note = _format_whiteboard_note(request.whiteboard_context)
+        lec_note = _format_lecture_note(request.lecture_context)
+        merged_priority = list(priority_pages)
+        if request.lecture_context and request.lecture_context.source_pages:
+            for p in request.lecture_context.source_pages:
+                if p not in merged_priority:
+                    merged_priority.insert(0, p)
+
         history_turns = _bound_conversation_history(
             request.conversation_history,
             lesson_summary=lesson_context_note,
             whiteboard_summary=wb_note,
+            lecture_summary=lec_note,
         )
         ctx = self.context_builder.build_question_context(
             document_id=request.document_id,
             question=request.question,
             page_constraints=request.page_constraints,
             conversation_history=history_turns,
-            priority_pages=priority_pages,
+            priority_pages=merged_priority,
         )
         diagnostics = _build_diagnostics(ctx)
         doc_title = ctx.document.metadata.title or ctx.document.filename

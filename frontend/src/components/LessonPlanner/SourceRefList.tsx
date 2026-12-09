@@ -10,7 +10,7 @@ interface SourceRefListProps {
 }
 
 export function SourceRefList({ refs, sections = [], onInspectPage }: SourceRefListProps) {
-  if (refs.length === 0) return null
+  if (!refs || refs.length === 0) return null
 
   const sectionLookup = new Map(sections.map((sec) => [sec.id, sec.title]))
 

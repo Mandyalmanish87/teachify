@@ -455,6 +455,99 @@ CREATE TABLE IF NOT EXISTS whiteboard_scenes (
 
 CREATE INDEX IF NOT EXISTS idx_whiteboard_scenes_doc_updated
     ON whiteboard_scenes(document_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS lectures (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    curriculum_id TEXT,
+    lesson_id TEXT,
+    topic_id TEXT,
+    request_signature TEXT NOT NULL,
+    version_number INTEGER NOT NULL DEFAULT 1,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    topic_title TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    learning_objectives_json TEXT NOT NULL DEFAULT '[]',
+    prerequisites_json TEXT NOT NULL DEFAULT '[]',
+    key_takeaways_json TEXT NOT NULL DEFAULT '[]',
+    suggested_follow_ups_json TEXT NOT NULL DEFAULT '[]',
+    estimated_duration_seconds INTEGER NOT NULL DEFAULT 600,
+    status TEXT NOT NULL DEFAULT 'pending',
+    planner_version TEXT NOT NULL DEFAULT '1.0',
+    outline_json TEXT,
+    completed_sections INTEGER NOT NULL DEFAULT 0,
+    total_sections INTEGER NOT NULL DEFAULT 0,
+    provider TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    fallback_used INTEGER NOT NULL DEFAULT 0,
+    resumed_from_partial INTEGER NOT NULL DEFAULT 0,
+    error_code TEXT NOT NULL DEFAULT '',
+    error_detail TEXT NOT NULL DEFAULT '',
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lecture_sections (
+    id TEXT PRIMARY KEY,
+    lecture_id TEXT NOT NULL REFERENCES lectures(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    learning_objective_refs_json TEXT NOT NULL DEFAULT '[]',
+    estimated_duration_seconds INTEGER NOT NULL DEFAULT 180,
+    source_refs_json TEXT NOT NULL DEFAULT '[]',
+    UNIQUE(lecture_id, order_index)
+);
+
+CREATE TABLE IF NOT EXISTS lecture_segments (
+    id TEXT PRIMARY KEY,
+    lecture_id TEXT NOT NULL REFERENCES lectures(id) ON DELETE CASCADE,
+    section_id TEXT NOT NULL REFERENCES lecture_sections(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    segment_type TEXT NOT NULL,
+    heading TEXT NOT NULL,
+    body TEXT NOT NULL,
+    grounding_status TEXT NOT NULL DEFAULT 'directly_supported',
+    grounding_note TEXT NOT NULL DEFAULT '',
+    estimated_duration_seconds INTEGER NOT NULL DEFAULT 90,
+    key_points_json TEXT NOT NULL DEFAULT '[]',
+    common_misunderstandings_json TEXT NOT NULL DEFAULT '[]',
+    derivation_steps_json TEXT NOT NULL DEFAULT '[]',
+    equations_json TEXT NOT NULL DEFAULT '[]',
+    worked_example_json TEXT,
+    visual_demo_json TEXT,
+    checkpoint_json TEXT,
+    source_refs_json TEXT NOT NULL DEFAULT '[]',
+    related_concept_ids_json TEXT NOT NULL DEFAULT '[]',
+    related_equation_ids_json TEXT NOT NULL DEFAULT '[]',
+    visual_id TEXT,
+    UNIQUE(section_id, order_index)
+);
+
+CREATE TABLE IF NOT EXISTS lecture_progress (
+    lecture_id TEXT PRIMARY KEY REFERENCES lectures(id) ON DELETE CASCADE,
+    current_section_id TEXT,
+    current_segment_id TEXT,
+    completed_segment_ids_json TEXT NOT NULL DEFAULT '[]',
+    is_completed INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    last_accessed_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_lectures_doc_updated
+    ON lectures(document_id, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_lectures_sig
+    ON lectures(document_id, request_signature, version_number DESC);
+
+CREATE INDEX IF NOT EXISTS idx_lecture_sections_order
+    ON lecture_sections(lecture_id, order_index ASC);
+
+CREATE INDEX IF NOT EXISTS idx_lecture_segments_order
+    ON lecture_segments(section_id, order_index ASC);
 """
 
 

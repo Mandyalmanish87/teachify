@@ -49,6 +49,7 @@ interface CurriculumPanelProps {
   onRegenerate: (preferences: CurriculumPreferences) => Promise<void>
   onOpenKnowledgeTab: () => void
   onOpenLessonInClassroom: (lesson: CurriculumLesson) => void
+  onOpenLessonLecture?: (lesson: CurriculumLesson) => void
   onInspectPage: (pageNumber: number) => void
 }
 
@@ -75,6 +76,7 @@ export function CurriculumPanel({
   onRegenerate,
   onOpenKnowledgeTab,
   onOpenLessonInClassroom,
+  onOpenLessonLecture,
   onInspectPage,
 }: CurriculumPanelProps) {
   const [depth, setDepth] = useState<CurriculumDepth>(
@@ -463,6 +465,17 @@ export function CurriculumPanel({
                         <Presentation className="h-3.5 w-3.5 text-[#f2a679]" />
                         <span>{isOpenInClassroom ? 'Active on Board' : 'Open in Classroom'}</span>
                       </button>
+
+                      {onOpenLessonLecture && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenLessonLecture(lesson)}
+                          className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#b85d38]/40 bg-[#f8efe7] px-3 py-1.5 text-xs font-medium text-[#7c3d23] hover:border-[#b85d38] hover:bg-[#f4e4d6]"
+                        >
+                          <Sparkles className="h-3.5 w-3.5 text-[#b85d38]" />
+                          <span>Start Lecture</span>
+                        </button>
+                      )}
                     </div>
                   </div>
 

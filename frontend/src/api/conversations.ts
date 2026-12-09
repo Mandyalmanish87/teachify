@@ -3,6 +3,7 @@ import type {
   ConversationSummary,
   ConversationTurnResponse,
 } from '../types/conversation'
+import type { LectureContextSnapshot } from '../types/lecture'
 import type { TeachingMode } from '../types/qa'
 import type { WhiteboardContextSnapshot } from '../types/whiteboard'
 import { API_BASE, parseJsonOrThrow } from './client'
@@ -67,6 +68,7 @@ export async function sendConversationMessage(
     topic_id?: string | null
     client_request_id?: string
     whiteboard_context?: WhiteboardContextSnapshot | null
+    lecture_context?: LectureContextSnapshot | null
   },
   signal?: AbortSignal,
 ): Promise<ConversationTurnResponse> {

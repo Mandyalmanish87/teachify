@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
   BookMarked,
+  BookOpen,
   BookOpenText,
   Layers,
   Loader2,
@@ -20,6 +21,12 @@ import type {
   UnderstandingJobStatus,
 } from '../../types/knowledge'
 import type {
+  Lecture,
+  LectureContextSnapshot,
+  LectureProgress,
+  LectureSummary,
+} from '../../types/lecture'
+import type {
   LessonErrorInfo,
   LessonGenerationStatus,
   LessonPlan,
@@ -27,7 +34,15 @@ import type {
   LessonSummary,
 } from '../../types/lesson'
 import type { CitationInspectionTarget } from '../../types/qa'
+import {
+  generateLecture,
+  getLecture,
+  listDocumentLectures,
+  regenerateLecture,
+  updateLectureProgress,
+} from '../../api/lectures'
 import { CurriculumPanel } from '../Curriculum/CurriculumPanel'
+import { LecturePlayer } from '../Lecture/LecturePlayer'
 import { generateWhiteboardScene } from '../../api/whiteboard'
 import type { WhiteboardFrameScene, WhiteboardSceneSequence } from '../../types/whiteboard'
 import { DocumentOverview } from '../DocumentOverview'
@@ -44,7 +59,65 @@ import {
 } from './whiteboardSceneReducer'
 import { buildBoardFrames } from './whiteboardSteps'
 
-export type ClassroomSubTab = 'whiteboard' | 'curriculum' | 'knowledge' | 'source'
+export type ClassroomSubTab = 'whiteboard' | 'lecture' | 'curriculum' | 'knowledge' | 'source'
+
+function lectureToFallbackTutorPlan(lec: Lecture): LessonPlan {
+  const firstRefs = lec.sections[0]?.source_refs.length
+    ? lec.sections[0].source_refs
+    : [{ document_id: lec.document_id, page_number: 1, section_id: null, quote_snippet: '' }]
+  return {
+    lesson_id: lec.lesson_id || lec.id,
+    document_id: lec.document_id,
+    document_title: lec.document_title || lec.title,
+    document_type: 'textbook',
+    subject: lec.subject,
+    overview: lec.description,
+    teaching_sequence_rationale: lec.description,
+    topics: lec.sections.map((sec, idx) => ({
+      id: lec.topic_id || sec.id,
+      order_index: idx,
+      title: sec.title,
+      summary: sec.description || lec.description,
+      supplementary_guidance: '',
+      subtopics: sec.segments.map((s) => s.heading),
+      prerequisites: lec.prerequisites,
+      estimated_minutes: Math.max(1, Math.round(sec.estimated_duration_seconds / 60)),
+      teaching_strategy: {
+        approach: 'structured_lecture',
+        rationale: lec.description,
+        pacing_minutes: lec.estimated_duration_minutes,
+        adaptation_notes: '',
+      },
+      learning_objectives: lec.learning_objectives.slice(0, 3).map((obj, oIdx) => ({
+        id: `${sec.id}-obj-${oIdx}`,
+        description: obj,
+        bloom_level: 'understand',
+        source_refs: sec.source_refs.length ? sec.source_refs : firstRefs,
+      })),
+      key_concepts: [],
+      equations: [],
+      visual_suggestions: [],
+      examples: [],
+      quiz_questions: [],
+      source_refs: sec.source_refs.length ? sec.source_refs : firstRefs,
+    })),
+    source_refs: firstRefs,
+    generation_metadata: {
+      provider: lec.generation_metadata.provider,
+      model: lec.generation_metadata.model,
+      input_tokens: null,
+      output_tokens: null,
+      latency_ms: lec.generation_metadata.latency_ms,
+      pages_used: [],
+      context_truncated: false,
+      reused_cached: lec.generation_metadata.reused_cached,
+      selected_section_id: null,
+      fallback_used: lec.generation_metadata.fallback_used,
+      context_strategy: 'section_focused',
+    },
+    created_at: lec.created_at,
+  }
+}
 
 interface ClassroomViewProps {
   document: DocumentDetail | null
@@ -142,6 +215,26 @@ export function ClassroomView({
   const [whiteboardLoading, setWhiteboardLoading] = useState(false)
   const [whiteboardError, setWhiteboardError] = useState('')
   const [activeRichVisualId, setActiveRichVisualId] = useState<string | null>(null)
+  const [pendingRichVisualId, setPendingRichVisualId] = useState<string | null>(null)
+
+  // Day 13 AI Lecture state
+  const [lectures, setLectures] = useState<LectureSummary[]>([])
+  const [activeLecture, setActiveLecture] = useState<Lecture | null>(null)
+  const [activeLectureSegmentId, setActiveLectureSegmentId] = useState<string | null>(null)
+  const [loadingLectures, setLoadingLectures] = useState(false)
+  const [generatingLecture, setGeneratingLecture] = useState(false)
+  const [lectureProgressText, setLectureProgressText] = useState('')
+  const [lectureError, setLectureError] = useState('')
+  const [lectureReturnTarget, setLectureReturnTarget] = useState<{
+    lectureId: string
+    segmentId: string
+    heading: string
+    visualSpec?: NonNullable<Lecture['sections'][0]['segments'][0]['visual_demonstration']>['visual_spec']
+  } | null>(null)
+  const [externalTutorPrompt, setExternalTutorPrompt] = useState<{
+    prompt: string
+    nonce: number
+  } | null>(null)
 
   const activeTopicIndex = useMemo(() => {
     if (!activeLesson || activeLesson.topics.length === 0) return 0
@@ -207,9 +300,12 @@ export function ClassroomView({
   const activeRichVisual = useMemo(
     () =>
       activeRichVisualId
-        ? whiteboardScene?.rich_visuals?.find((rv) => rv.id === activeRichVisualId) ?? null
+        ? whiteboardScene?.rich_visuals?.find((rv) => rv.id === activeRichVisualId) ??
+          (lectureReturnTarget?.visualSpec?.id === activeRichVisualId
+            ? lectureReturnTarget.visualSpec
+            : null)
         : null,
-    [activeRichVisualId, whiteboardScene],
+    [activeRichVisualId, whiteboardScene, lectureReturnTarget],
   )
 
   const whiteboardContext = useMemo(() => {
@@ -234,6 +330,210 @@ export function ClassroomView({
     setIsPlaying(false)
     setActiveRichVisualId(null)
   }, [activeTopic?.id, activeLesson?.lesson_id, whiteboardScene?.id])
+
+  useEffect(() => {
+    if (!pendingRichVisualId) return
+    if (
+      whiteboardScene?.rich_visuals?.some((rv) => rv.id === pendingRichVisualId) ||
+      lectureReturnTarget?.visualSpec?.id === pendingRichVisualId
+    ) {
+      setActiveRichVisualId(pendingRichVisualId)
+      setPendingRichVisualId(null)
+    }
+  }, [pendingRichVisualId, whiteboardScene?.id, lectureReturnTarget])
+
+  const loadLecturesForDoc = useCallback(
+    async (docId: string, preferredLectureId?: string | null) => {
+      setLoadingLectures(true)
+      setLectureError('')
+      try {
+        const list = await listDocumentLectures(docId)
+        setLectures(list)
+        const chosen =
+          (preferredLectureId
+            ? list.find((item) => item.id === preferredLectureId)
+            : undefined) ??
+          list.find((item) => item.status === 'completed' && item.is_active) ??
+          list.find((item) => item.status === 'completed') ??
+          list[0]
+        if (chosen && chosen.section_count > 0) {
+          const detail = await getLecture(chosen.id)
+          setActiveLecture(detail)
+          const firstSeg = detail.sections[0]?.segments[0]?.id ?? null
+          setActiveLectureSegmentId(detail.progress?.current_segment_id ?? firstSeg)
+        } else {
+          setActiveLecture(null)
+          setActiveLectureSegmentId(null)
+        }
+      } catch {
+        setLectures([])
+        setActiveLecture(null)
+        setActiveLectureSegmentId(null)
+      } finally {
+        setLoadingLectures(false)
+      }
+    },
+    [],
+  )
+
+  useEffect(() => {
+    if (!document) {
+      setLectures([])
+      setActiveLecture(null)
+      setActiveLectureSegmentId(null)
+      return
+    }
+    setLectureReturnTarget(null)
+    void loadLecturesForDoc(document.document_id)
+  }, [document?.document_id, loadLecturesForDoc])
+
+  const lectureContext: LectureContextSnapshot | null = useMemo(() => {
+    if (subTab !== 'lecture' || !activeLecture) return null
+    const flat: Array<{ sectionTitle: string; sectionId: string; segment: Lecture['sections'][0]['segments'][0] }> = []
+    for (const sec of activeLecture.sections) {
+      for (const seg of sec.segments) {
+        flat.push({ sectionTitle: sec.title, sectionId: sec.id, segment: seg })
+      }
+    }
+    if (flat.length === 0) return null
+    const idx = Math.max(
+      0,
+      flat.findIndex((item) => item.segment.id === activeLectureSegmentId),
+    )
+    const cur = flat[idx]
+    const prev = idx > 0 ? flat[idx - 1] : null
+    const seg = cur.segment
+    const eqLabels = seg.equations.map((e) => `${e.label}: ${e.latex}`).slice(0, 6)
+    const pages = Array.from(
+      new Set([
+        ...seg.source_refs.map((r) => r.page_number),
+        ...seg.equations.flatMap((e) => e.source_refs.map((r) => r.page_number)),
+      ]),
+    ).slice(0, 10)
+    return {
+      lecture_id: activeLecture.id,
+      lecture_title: activeLecture.title,
+      topic_title: activeLecture.topic_title,
+      section_id: cur.sectionId,
+      section_title: cur.sectionTitle,
+      segment_id: seg.id,
+      segment_heading: seg.heading,
+      segment_type: seg.segment_type,
+      segment_excerpt: seg.body.slice(0, 900),
+      previous_section_title: prev ? prev.sectionTitle : '',
+      previous_segment_heading: prev ? prev.segment.heading : '',
+      equations: eqLabels,
+      visual_id: seg.visual_demonstration?.visual_id ?? seg.visual_id ?? null,
+      visual_title: seg.visual_demonstration?.title ?? '',
+      source_pages: pages,
+    }
+  }, [subTab, activeLecture, activeLectureSegmentId])
+
+  const handleSelectSavedLecture = useCallback(async (lectureId: string) => {
+    setLectureError('')
+    try {
+      const detail = await getLecture(lectureId)
+      setActiveLecture(detail)
+      const firstSeg = detail.sections[0]?.segments[0]?.id ?? null
+      setActiveLectureSegmentId(detail.progress?.current_segment_id ?? firstSeg)
+    } catch (err) {
+      setLectureError(err instanceof Error ? err.message : 'Unable to load lecture.')
+    }
+  }, [])
+
+  const handleGenerateLecture = useCallback(
+    async (params: {
+      curriculumId: string | null
+      lessonId: string | null
+      topicId: string | null
+      topicTitle: string
+      focusPrompt: string
+      forceRegenerate?: boolean
+      resume?: boolean
+    }) => {
+      if (!document || generatingLecture) return
+      setGeneratingLecture(true)
+      setLectureError('')
+      setLectureProgressText(
+        `Planning lecture outline and retrieving verified evidence for ${params.topicTitle || document.filename}…`,
+      )
+      try {
+        const created = await generateLecture({
+          document_id: document.document_id,
+          curriculum_id: params.curriculumId,
+          lesson_id: params.lessonId,
+          topic_id: params.topicId,
+          topic_title: params.topicTitle,
+          focus_prompt: params.focusPrompt,
+          force_regenerate: params.forceRegenerate ?? false,
+          resume: params.resume ?? true,
+        })
+        setActiveLecture(created)
+        const firstSeg = created.sections[0]?.segments[0]?.id ?? null
+        setActiveLectureSegmentId(created.progress?.current_segment_id ?? firstSeg)
+        const list = await listDocumentLectures(document.document_id)
+        setLectures(list)
+      } catch (err) {
+        setLectureError(err instanceof Error ? err.message : 'Failed to generate lecture.')
+        const list = await listDocumentLectures(document.document_id)
+        setLectures(list)
+      } finally {
+        setGeneratingLecture(false)
+        setLectureProgressText('')
+      }
+    },
+    [document, generatingLecture],
+  )
+
+  const handleRegenerateLecture = useCallback(
+    async (lectureId: string, focusPrompt?: string) => {
+      if (!document || generatingLecture) return
+      setGeneratingLecture(true)
+      setLectureError('')
+      setLectureProgressText('Generating new lecture version while retaining prior version…')
+      try {
+        const nextVer = await regenerateLecture(lectureId, {
+          focus_prompt: focusPrompt || null,
+          replace_version: false,
+        })
+        setActiveLecture(nextVer)
+        const firstSeg = nextVer.sections[0]?.segments[0]?.id ?? null
+        setActiveLectureSegmentId(nextVer.progress?.current_segment_id ?? firstSeg)
+        const list = await listDocumentLectures(document.document_id)
+        setLectures(list)
+      } catch (err) {
+        setLectureError(err instanceof Error ? err.message : 'Failed to regenerate lecture.')
+      } finally {
+        setGeneratingLecture(false)
+        setLectureProgressText('')
+      }
+    },
+    [document, generatingLecture],
+  )
+
+  const handlePersistLectureProgress = useCallback(
+    async (
+      lectureId: string,
+      update: {
+        current_section_id?: string
+        current_segment_id?: string
+        completed_segment_id?: string
+        mark_segment_complete?: boolean
+        is_completed?: boolean
+      },
+    ): Promise<LectureProgress | null> => {
+      try {
+        const updated = await updateLectureProgress(lectureId, update)
+        setActiveLecture((prev) =>
+          prev && prev.id === lectureId ? { ...prev, progress: updated } : prev,
+        )
+        return updated
+      } catch {
+        return null
+      }
+    },
+    [],
+  )
 
   useEffect(() => {
     if (!isPlaying || frames.length <= 1) return
@@ -392,6 +692,23 @@ export function ClassroomView({
             <button
               type="button"
               role="tab"
+              aria-selected={subTab === 'lecture'}
+              onClick={() => onChangeSubTab('lecture')}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                subTab === 'lecture'
+                  ? 'bg-[#2d3b31] text-[#fcfbf7]'
+                  : 'text-[#4d5247] hover:bg-[#e8e3d6]'
+              }`}
+            >
+              <BookOpen className="h-3.5 w-3.5" />
+              <span>
+                Lecture{lectures.length > 0 ? ` (${lectures.length})` : ''}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
               aria-selected={subTab === 'curriculum'}
               onClick={() => onChangeSubTab('curriculum')}
               className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
@@ -458,6 +775,28 @@ export function ClassroomView({
       {/* Main Experience 1: Interactive Whiteboard + AI Tutor */}
       {subTab === 'whiteboard' && activeLesson && activeTopic && (
         <div className="space-y-4">
+          {lectureReturnTarget && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#cfd9cf] bg-[#eef5ed] px-4 py-2.5 text-xs text-[#213a23]">
+              <span>
+                Inspecting visual demonstration from Lecture:{' '}
+                <strong>{lectureReturnTarget.heading}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetSegId = lectureReturnTarget.segmentId
+                  setLectureReturnTarget(null)
+                  setActiveLectureSegmentId(targetSegId)
+                  onChangeSubTab('lecture')
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#2d3b31] px-3 py-1 font-medium text-[#fcfbf7] hover:bg-[#212b24]"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Return to Lecture</span>
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.7fr)_minmax(330px,1fr)]">
             <TeachingWhiteboard
               lessonSubject={activeLesson.subject}
@@ -494,6 +833,7 @@ export function ClassroomView({
               onInspectPage={onInspectPage}
               onRegenerateScene={() => void handleRegenerateWhiteboardScene()}
               activeRichVisualId={activeRichVisualId}
+              externalRichVisual={lectureReturnTarget?.visualSpec ?? null}
               onSelectRichVisual={setActiveRichVisualId}
             />
 
@@ -547,6 +887,101 @@ export function ClassroomView({
         </div>
       )}
 
+      {/* Main Experience 1.5: Day 13 AI Lecture Mode + Contextual Tutor */}
+      {subTab === 'lecture' && (
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.75fr)_minmax(330px,1fr)]">
+          <LecturePlayer
+            document={document}
+            knowledge={knowledge}
+            curriculum={curriculum}
+            activeLesson={activeLesson}
+            lectures={lectures}
+            activeLecture={activeLecture}
+            activeSegmentId={activeLectureSegmentId}
+            loadingLectures={loadingLectures}
+            generatingLecture={generatingLecture}
+            generationProgressText={lectureProgressText}
+            lectureError={lectureError}
+            onSelectLecture={(id) => void handleSelectSavedLecture(id)}
+            onGenerateLecture={handleGenerateLecture}
+            onRegenerateLecture={handleRegenerateLecture}
+            onNavigateSegment={(_secId, segId) => setActiveLectureSegmentId(segId)}
+            onPersistProgress={handlePersistLectureProgress}
+            onInspectPage={onInspectPage}
+            onOpenVisualInWhiteboard={(visualId, returnSegId) => {
+              const foundSeg = activeLecture?.sections
+                .flatMap((s) => s.segments)
+                .find((s) => s.id === returnSegId)
+              setLectureReturnTarget({
+                lectureId: activeLecture?.id ?? '',
+                segmentId: returnSegId,
+                heading: foundSeg?.heading ?? 'Current Segment',
+                visualSpec: foundSeg?.visual_demonstration?.visual_spec ?? null,
+              })
+              setPendingRichVisualId(visualId)
+              setActiveRichVisualId(visualId)
+              onChangeSubTab('whiteboard')
+            }}
+            onAskTutorAboutSegment={(prompt) =>
+              setExternalTutorPrompt((prev) => ({
+                prompt,
+                nonce: (prev?.nonce ?? 0) + 1,
+              }))
+            }
+          />
+
+          {(() => {
+            const tutorPlan =
+              activeLesson ??
+              (activeLecture ? lectureToFallbackTutorPlan(activeLecture) : null)
+            const tutorTopic =
+              (activeLesson ? activeTopic : null) ??
+              tutorPlan?.topics[0] ??
+              null
+            if (!tutorPlan || !tutorTopic) {
+              return (
+                <aside className="rounded-2xl border border-[#e3ddd0] bg-[#fcfbf7] p-5 text-xs text-[#5c6155]">
+                  Generate or select a lecture or topic to unlock the synchronized AI Tutor sidebar.
+                </aside>
+              )
+            }
+            return (
+              <TutorPanel
+                document={document}
+                curriculumId={curriculum?.id ?? null}
+                lesson={tutorPlan}
+                activeTopic={tutorTopic}
+                sections={document.sections}
+                frames={frames}
+                activeStepIndex={stepIndex}
+                whiteboardContext={null}
+                lectureContext={lectureContext}
+                externalPromptRequest={externalTutorPrompt}
+                generating={generatingLesson || generatingLecture}
+                onSelectTopic={onSelectTopic}
+                onSelectStep={(idx) => {
+                  setIsPlaying(false)
+                  setStepIndex(idx)
+                }}
+                onInspectPage={onInspectPage}
+                onFocusRegenerate={async (question) => {
+                  await onGenerate({
+                    selectedSectionId: tutorPlan.generation_metadata.selected_section_id,
+                    preferences: {
+                      learning_goal: question,
+                      target_level: 'auto',
+                      pacing: 'balanced',
+                      focus_notes: `Student follow-up question: ${question}`,
+                    },
+                    forceRegenerate: true,
+                  })
+                }}
+              />
+            )
+          })()}
+        </div>
+      )}
+
       {/* Experience 2: Day 7 Curriculum Planner + Quick Staged Lesson Planner */}
       {subTab === 'curriculum' && (
         <div className="space-y-6">
@@ -567,6 +1002,16 @@ export function ClassroomView({
             onOpenKnowledgeTab={() => onChangeSubTab('knowledge')}
             onOpenLessonInClassroom={(lesson) => {
               if (onOpenCurriculumLesson) onOpenCurriculumLesson(lesson)
+            }}
+            onOpenLessonLecture={(curLes) => {
+              onChangeSubTab('lecture')
+              void handleGenerateLecture({
+                curriculumId: curriculum?.id ?? null,
+                lessonId: curLes.id,
+                topicId: curLes.topic_ids[0] ?? null,
+                topicTitle: curLes.title,
+                focusPrompt: '',
+              })
             }}
             onInspectPage={onInspectPage}
           />

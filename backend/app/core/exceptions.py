@@ -167,6 +167,28 @@ class EmptyConversationRegenerateError(AppError):
         )
 
 
+class LectureNotFoundError(AppError):
+    """Raised when a requested lecture ID does not exist."""
+
+    def __init__(self, lecture_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="lecture_not_found",
+            detail=f"Lecture '{lecture_id}' was not found.",
+        )
+
+
+class InvalidLectureProgressError(AppError):
+    """Raised when progress update references sections or segments outside the target lecture."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(
+            status_code=422,
+            code="invalid_lecture_progress",
+            detail=detail,
+        )
+
+
 class AIConfigurationError(AppError):
     """Raised when the configured AI provider or API key is missing/invalid."""
 

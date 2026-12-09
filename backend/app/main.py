@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import ai, conversations, curricula, documents, health, knowledge, lessons, whiteboard
+from app.api.routes import ai, conversations, curricula, documents, health, knowledge, lectures, lessons, whiteboard
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, app_error_handler
 from app.db.conversation_repository import ConversationRepository
@@ -14,6 +14,7 @@ from app.db.database import init_db
 from app.db.document_repository import DocumentRepository
 from app.db.evidence_repository import EvidenceRepository
 from app.db.knowledge_repository import KnowledgeRepository
+from app.db.lecture_repository import LectureRepository
 from app.db.lesson_repository import LessonRepository
 from app.db.whiteboard_repository import WhiteboardRepository
 from app.providers.base import AIProvider
@@ -24,6 +25,7 @@ from app.services.document_context import DocumentContextBuilder
 from app.services.document_service import DocumentService
 from app.services.document_understanding import DocumentUnderstandingService
 from app.services.grounded_qa import GroundedQAService
+from app.services.lecture_generator import LectureGeneratorService
 from app.services.lesson_planner import LessonPlannerService
 from app.services.whiteboard_service import WhiteboardService
 
@@ -100,6 +102,18 @@ def create_app(
             curriculum_repository=curriculum_repo,
             lesson_repository=lesson_repository,
         )
+        lecture_repo = LectureRepository(db_path=db_path)
+        lecture_generator = LectureGeneratorService(
+            ai_provider=resolved_provider,
+            context_builder=context_builder,
+            document_repository=doc_repository,
+            lecture_repository=lecture_repo,
+            evidence_repository=evidence_repo,
+            knowledge_repository=knowledge_repo,
+            curriculum_repository=curriculum_repo,
+            whiteboard_repository=whiteboard_repo,
+            lesson_repository=lesson_repository,
+        )
 
         application.state.settings = resolved_settings
         application.state.document_repository = doc_repository
@@ -116,6 +130,8 @@ def create_app(
         application.state.evidence_repository = evidence_repo
         application.state.whiteboard_repository = whiteboard_repo
         application.state.whiteboard_service = whiteboard_service
+        application.state.lecture_repository = lecture_repo
+        application.state.lecture_generator_service = lecture_generator
         yield
 
     application = FastAPI(
@@ -142,6 +158,7 @@ def create_app(
     application.include_router(curricula.router, prefix="/api")
     application.include_router(lessons.router, prefix="/api")
     application.include_router(whiteboard.router, prefix="/api")
+    application.include_router(lectures.router, prefix="/api")
     return application
 
 

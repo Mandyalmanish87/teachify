@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from app.models.lecture import LectureContextSnapshot
 from app.models.lesson import SourceReference, assert_safe_strings, assert_safe_text
 from app.models.qa import (
     EvidenceStatus,
@@ -66,6 +67,7 @@ class ConversationMessageCreateRequest(BaseModel):
     page_constraints: list[int] | None = None
     client_request_id: str | None = Field(default=None, max_length=80)
     whiteboard_context: WhiteboardContextSnapshot | None = None
+    lecture_context: LectureContextSnapshot | None = None
 
     @model_validator(mode="after")
     def validate_safety(self) -> "ConversationMessageCreateRequest":

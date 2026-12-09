@@ -86,6 +86,12 @@ _FOLLOWUP_CUE_TOKENS = frozenset(
         "ground",
         "resistance",
         "branch",
+        "derivation",
+        "lecture",
+        "section",
+        "segment",
+        "recap",
+        "checkpoint",
     }
 )
 

@@ -1,3 +1,4 @@
+import type { LectureContextSnapshot } from './lecture'
 import type { SourceReference } from './lesson'
 import type { WhiteboardContextSnapshot } from './whiteboard'
 
@@ -111,6 +112,7 @@ export interface GroundedAnswerRequest {
   page_constraints?: number[] | null
   conversation_history?: ConversationTurn[]
   whiteboard_context?: WhiteboardContextSnapshot | null
+  lecture_context?: LectureContextSnapshot | null
 }
 
 export interface GroundedAnswerResponse {

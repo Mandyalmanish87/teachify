@@ -8,6 +8,7 @@ from app.db.curriculum_repository import CurriculumRepository
 from app.db.document_repository import DocumentRepository
 from app.db.evidence_repository import EvidenceRepository
 from app.db.knowledge_repository import KnowledgeRepository
+from app.db.lecture_repository import LectureRepository
 from app.db.lesson_repository import LessonRepository
 from app.db.whiteboard_repository import WhiteboardRepository
 from app.services.conversation_service import ConversationTutorService
@@ -15,6 +16,7 @@ from app.services.curriculum_planner import CurriculumPlannerService
 from app.services.document_service import DocumentService
 from app.services.document_understanding import DocumentUnderstandingService
 from app.services.grounded_qa import GroundedQAService
+from app.services.lecture_generator import LectureGeneratorService
 from app.services.lesson_planner import LessonPlannerService
 from app.services.whiteboard_service import WhiteboardService
 
@@ -98,3 +100,13 @@ def get_whiteboard_repository(request: Request) -> WhiteboardRepository:
 def get_whiteboard_service(request: Request) -> WhiteboardService:
     """Return the Day 10 interactive whiteboard scene generation service."""
     return request.app.state.whiteboard_service
+
+
+def get_lecture_repository(request: Request) -> LectureRepository:
+    """Return the Day 13 normalized lectures SQLite repository."""
+    return request.app.state.lecture_repository
+
+
+def get_lecture_generator_service(request: Request) -> LectureGeneratorService:
+    """Return the Day 13 AI lecture generation & playback progress service."""
+    return request.app.state.lecture_generator_service

@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import katex, { type KatexOptions } from 'katex'
 
 import { prepareLatexForKatex } from './mathUtils'
@@ -40,7 +40,7 @@ export const MathRenderer = memo(function MathRenderer({
   const renderKey = `${prepared.normalized}::${displayMode ? '1' : '0'}`
   const [renderErrorState, setRenderErrorState] = useState<{ key: string; message: string } | null>(null)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = hostRef.current
     if (!prepared.valid) {
       if (el) el.textContent = ''
