@@ -34,3 +34,40 @@
   background-image: radial-gradient(#8e87752e 1px, transparent 1px);
   background-size: 16px 16px;
 }
+
+@keyframes wbFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes wbDrawStroke {
+  from {
+    stroke-dasharray: 420;
+    stroke-dashoffset: 420;
+  }
+  to {
+    stroke-dasharray: 420;
+    stroke-dashoffset: 0;
+  }
+}
+
+.wb-fade-in {
+  animation: wbFadeIn 260ms ease-out both;
+}
+
+.wb-draw-stroke {
+  animation: wbDrawStroke 420ms ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-fade-in,
+  .wb-draw-stroke {
+    animation: none !important;
+  }
+}

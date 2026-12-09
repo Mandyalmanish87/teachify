@@ -64,6 +64,18 @@ _FOLLOWUP_CUE_TOKENS = frozenset(
         "passage",
         "passages",
         "supporting",
+        "arrow",
+        "arrows",
+        "diagram",
+        "diagrams",
+        "board",
+        "whiteboard",
+        "drawn",
+        "draw",
+        "highlighted",
+        "highlight",
+        "circuit",
+        "object",
     }
 )
 

@@ -47,6 +47,7 @@ import type {
   GroundedClaim,
   TeachingMode,
 } from '../../types/qa'
+import type { WhiteboardContextSnapshot } from '../../types/whiteboard'
 import { SourceRefList } from '../LessonPlanner/SourceRefList'
 import type { BoardFrame } from './whiteboardSteps'
 
@@ -58,6 +59,7 @@ interface TutorPanelProps {
   sections: DocumentSection[]
   frames: BoardFrame[]
   activeStepIndex: number
+  whiteboardContext?: WhiteboardContextSnapshot | null
   generating: boolean
   onSelectTopic: (topicId: string) => void
   onSelectStep: (index: number) => void
@@ -556,6 +558,7 @@ export function TutorPanel({
   sections,
   frames,
   activeStepIndex,
+  whiteboardContext = null,
   generating,
   onSelectTopic,
   onSelectStep,
@@ -790,6 +793,7 @@ export function TutorPanel({
             topic_id: activeTopic.id,
             teaching_mode: teachingMode,
             conversation_history: legacyHistory,
+            whiteboard_context: whiteboardContext ?? undefined,
           },
           controller.signal,
         )
@@ -827,6 +831,7 @@ export function TutorPanel({
           lesson_id: lesson.lesson_id,
           topic_id: activeTopic.id,
           client_request_id: reqId,
+          whiteboard_context: whiteboardContext ?? undefined,
         },
         controller.signal,
       )
@@ -1010,6 +1015,11 @@ export function TutorPanel({
             <h3 className="mt-1 mb-0 font-serif text-base font-medium text-[#1f241d]">
               Ask a follow-up question
             </h3>
+            {whiteboardContext && (
+              <p className="mt-0.5 mb-0 font-mono text-[10px] text-[#436b4f]">
+                Board aware · Step {whiteboardContext.step_number}/{whiteboardContext.total_steps}: {whiteboardContext.step_title}
+              </p>
+            )}
           </div>
 
           {conversationsSupported && (

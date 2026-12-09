@@ -1,22 +1,41 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   BookMarked,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Compass,
+  Eraser,
   Eye,
+  EyeOff,
   HelpCircle,
+  Highlighter,
   Layers,
+  Maximize2,
   Mic,
+  Minimize2,
   Pause,
+  Pencil,
   Play,
+  RefreshCw,
+  RotateCcw,
   Sigma,
+  Sparkles,
+  StickyNote,
   Type,
 } from 'lucide-react'
 import type { DocumentSection } from '../../types/document'
 import type { LessonTopic } from '../../types/lesson'
+import type { CitationInspectionTarget } from '../../types/qa'
+import type {
+  StudentAnnotation,
+  StudentAnnotationTool,
+  WhiteboardFrameScene,
+  WhiteboardSceneSequence,
+} from '../../types/whiteboard'
 import { SourceRefList } from '../LessonPlanner/SourceRefList'
+import { WhiteboardCanvas } from './WhiteboardCanvas'
+import { reconstructSceneAtStep, type ReconstructedSceneState } from './whiteboardSceneReducer'
 import type { BoardFrame } from './whiteboardSteps'
 
 interface TeachingWhiteboardProps {
@@ -26,97 +45,27 @@ interface TeachingWhiteboardProps {
   totalTopics: number
   sections: DocumentSection[]
   frames: BoardFrame[]
+  backendScene?: WhiteboardSceneSequence | null
+  sceneLoading?: boolean
+  sceneError?: string
   activeStepIndex: number
   showAllSteps: boolean
   isPlaying: boolean
   interactionMode: 'text' | 'voice'
   onSelectStep: (index: number) => void
+  onRestart?: () => void
   onToggleShowAll: () => void
   onTogglePlay: () => void
   onSwitchMode: (mode: 'text' | 'voice') => void
   onPrevTopic: () => void
   onNextTopic: () => void
-  onInspectPage: (pageNumber: number) => void
+  onInspectPage: (pageNumber: number, target?: CitationInspectionTarget) => void
+  onRegenerateScene?: () => void
 }
 
-function VisualDiagramCard({
-  visual,
-}: {
-  visual: Extract<BoardFrame, { kind: 'visual' }>['visual']
-}) {
-  return (
-    <div className="rounded-xl border border-[#ded8ca] bg-white p-4">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <span className="rounded-full bg-[#f1ece0] px-2.5 py-0.5 font-mono text-[10px] tracking-[0.08em] text-[#8a4d2c] uppercase">
-          {visual.visual_type.replace(/_/g, ' ')} plan
-        </span>
-        <span className="font-mono text-[10px] text-[#7a7e72]">
-          Interactive drawing canvas · Upcoming (Phase 4)
-        </span>
-      </div>
-
-      {/* Tactile vector wireframe illustrating where live canvas / computed graph attaches */}
-      <div className="mb-3 rounded-lg border border-dashed border-[#d4cdbc] bg-[#faf8f3] p-4">
-        <svg
-          viewBox="0 0 360 110"
-          className="h-24 w-full"
-          role="img"
-          aria-label={`${visual.title} diagram placeholder`}
-        >
-          <line x1="28" y1="88" x2="332" y2="88" stroke="#c8c1b0" strokeWidth="1.5" />
-          <line x1="28" y1="16" x2="28" y2="88" stroke="#c8c1b0" strokeWidth="1.5" />
-          <rect
-            x="52"
-            y="28"
-            width="92"
-            height="38"
-            rx="6"
-            fill="#f5ece3"
-            stroke="#b85d38"
-            strokeWidth="1.5"
-          />
-          <path
-            d="M144 47 L196 47"
-            stroke="#2d3b31"
-            strokeWidth="1.5"
-            strokeDasharray="4 3"
-          />
-          <rect
-            x="196"
-            y="22"
-            width="116"
-            height="50"
-            rx="6"
-            fill="#eef3ee"
-            stroke="#436b4f"
-            strokeWidth="1.5"
-          />
-          <text
-            x="98"
-            y="51"
-            textAnchor="middle"
-            fill="#8a4d2c"
-            fontSize="10"
-            fontFamily="monospace"
-          >
-            Source Concept
-          </text>
-          <text
-            x="254"
-            y="51"
-            textAnchor="middle"
-            fill="#2d3b31"
-            fontSize="10"
-            fontFamily="monospace"
-          >
-            {visual.visual_type === 'graph' ? 'Plot / Curve' : 'Visual Map'}
-          </text>
-        </svg>
-      </div>
-
-      <p className="m-0 text-xs leading-relaxed text-[#4d5247]">{visual.description}</p>
-    </div>
-  )
+function getPrefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
 export function TeachingWhiteboard({
@@ -126,28 +75,73 @@ export function TeachingWhiteboard({
   totalTopics,
   sections,
   frames,
+  backendScene = null,
+  sceneLoading = false,
+  sceneError = '',
   activeStepIndex,
   showAllSteps,
   isPlaying,
   interactionMode,
   onSelectStep,
+  onRestart,
   onToggleShowAll,
   onTogglePlay,
   onSwitchMode,
   onPrevTopic,
   onNextTopic,
   onInspectPage,
+  onRegenerateScene,
 }: TeachingWhiteboardProps) {
   const [revealedHints, setRevealedHints] = useState<Record<string, boolean>>({})
   const [revealedAnswers, setRevealedAnswers] = useState<Record<string, boolean>>({})
+  const [expandedBoard, setExpandedBoard] = useState(false)
+  const [reducedMotion, setReducedMotion] = useState<boolean>(getPrefersReducedMotion)
+
+  // Isolated student annotations layer (never modifies teaching objects)
+  const [activeTool, setActiveTool] = useState<StudentAnnotationTool>('none')
+  const [annotationsVisible, setAnnotationsVisible] = useState(true)
+  const [studentAnnotations, setStudentAnnotations] = useState<StudentAnnotation[]>([])
+
+  useEffect(() => {
+    setActiveTool('none')
+  }, [topic.id, backendScene?.id])
 
   const clampedIndex = Math.min(activeStepIndex, Math.max(frames.length - 1, 0))
+  const currentFrame = frames[clampedIndex] ?? null
+
+  const sceneFrames: WhiteboardFrameScene[] = useMemo(
+    () =>
+      frames
+        .map((f) => f.sceneFrame)
+        .filter((sf): sf is WhiteboardFrameScene => Boolean(sf)),
+    [frames],
+  )
+
+  const effectiveSceneStepIndex = showAllSteps
+    ? Math.max(0, sceneFrames.length - 1)
+    : Math.min(clampedIndex, Math.max(0, sceneFrames.length - 1))
+
+  const sceneState: ReconstructedSceneState = useMemo(
+    () => reconstructSceneAtStep(sceneFrames, effectiveSceneStepIndex),
+    [sceneFrames, effectiveSceneStepIndex],
+  )
+
   const visibleFrames = showAllSteps ? frames : frames.slice(0, clampedIndex + 1)
+
+  function handleRestartClick() {
+    if (onRestart) {
+      onRestart()
+    } else {
+      onSelectStep(0)
+    }
+  }
 
   return (
     <section
       aria-label="Teaching whiteboard"
-      className="flex flex-col overflow-hidden rounded-2xl border border-[#dcd6c7] bg-[#fcfbf8] shadow-[0_22px_52px_rgba(45,42,33,0.08)]"
+      className={`flex flex-col overflow-hidden rounded-2xl border border-[#dcd6c7] bg-[#fcfbf8] shadow-[0_22px_52px_rgba(45,42,33,0.08)] ${
+        expandedBoard ? 'xl:col-span-2 ring-1 ring-[#b85d38]/30' : ''
+      }`}
     >
       {/* Whiteboard studio top rule */}
       <div className="flex flex-col gap-3 border-b border-[#e7e1d4] bg-[#f8f5ec] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
@@ -158,13 +152,23 @@ export function TeachingWhiteboard({
             </span>
             <span>·</span>
             <span className="truncate">{lessonSubject}</span>
+            {backendScene && (
+              <span className="rounded-full bg-[#e6efe5] px-2 py-0.5 text-[9px] text-[#355c37]">
+                {backendScene.provider === 'grounded-schematic' ? 'Grounded Diagram' : 'Visual Sequence'}
+              </span>
+            )}
+            {sceneLoading && (
+              <span className="rounded-full bg-[#faf0df] px-2 py-0.5 text-[9px] text-[#84531d]">
+                Preparing board…
+              </span>
+            )}
           </div>
           <h2 className="mt-1 mb-0 font-serif text-xl leading-snug font-medium text-[#1f241d] sm:truncate sm:text-2xl">
-            {topic.title}
+            {backendScene ? backendScene.title : topic.title}
           </h2>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
+        <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
           <button
             type="button"
             onClick={onToggleShowAll}
@@ -176,6 +180,43 @@ export function TeachingWhiteboard({
           >
             {showAllSteps ? 'Full Board View' : 'Progressive Step View'}
           </button>
+
+          <button
+            type="button"
+            aria-label={reducedMotion ? 'Enable board animations' : 'Reduce board animations'}
+            onClick={() => setReducedMotion((prev) => !prev)}
+            className={`cursor-pointer rounded-full border px-2.5 py-1 font-mono text-[10px] transition-colors ${
+              reducedMotion
+                ? 'border-[#dcd6c7] bg-[#efece3] text-[#5c6155]'
+                : 'border-[#d3dfd3] bg-[#eef5ed] text-[#355c37]'
+            }`}
+            title="Toggle smooth step drawing animations"
+          >
+            {reducedMotion ? 'Instant' : 'Animated'}
+          </button>
+
+          <button
+            type="button"
+            aria-label={expandedBoard ? 'Exit expanded board' : 'Expand board width'}
+            onClick={() => setExpandedBoard((prev) => !prev)}
+            className="hidden cursor-pointer rounded-lg border border-[#dcd6c7] bg-white p-1.5 text-[#3b4035] hover:bg-[#efece3] xl:inline-flex"
+            title={expandedBoard ? 'Standard board width' : 'Expand board view'}
+          >
+            {expandedBoard ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+          </button>
+
+          {onRegenerateScene && (
+            <button
+              type="button"
+              disabled={sceneLoading}
+              aria-label="Regenerate visual scene"
+              onClick={onRegenerateScene}
+              className="cursor-pointer rounded-lg border border-[#dcd6c7] bg-white p-1.5 text-[#3b4035] hover:bg-[#efece3] disabled:opacity-45"
+              title="Rebuild grounded visual sequence"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${sceneLoading ? 'animate-spin' : ''}`} />
+            </button>
+          )}
 
           <div className="inline-flex items-center gap-1">
             <button
@@ -200,8 +241,140 @@ export function TeachingWhiteboard({
         </div>
       </div>
 
+      {/* Step progress bar + interactive annotation toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ece7dc] bg-[#fcfbf7] px-5 py-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {frames.map((fr, idx) => {
+            const active = idx === clampedIndex
+            const completed = idx < clampedIndex || showAllSteps
+            return (
+              <button
+                key={`nav-${fr.id}`}
+                type="button"
+                aria-label={`Jump to Step ${idx + 1}: ${fr.title}`}
+                onClick={() => onSelectStep(idx)}
+                className={`inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-md px-1.5 font-mono text-[10px] transition-colors ${
+                  active
+                    ? 'bg-[#b85d38] font-semibold text-white'
+                    : completed
+                      ? 'bg-[#e6efe5] text-[#2e5831] hover:bg-[#d7e6d6]'
+                      : 'bg-[#f1ede3] text-[#6d7064] hover:bg-[#e4dfd2]'
+                }`}
+                title={`Step ${idx + 1}: ${fr.title}`}
+              >
+                {idx + 1}
+              </button>
+            )
+          })}
+          {currentFrame && currentFrame.kind === 'scene' && (
+            <span className="ml-1 truncate font-mono text-[10px] text-[#5c6155]">
+              {currentFrame.title}
+            </span>
+          )}
+        </div>
+
+        {/* Isolated student annotations toolbar (cannot modify AI/lesson objects) */}
+        <div
+          role="group"
+          aria-label="Student board annotations"
+          className="flex flex-wrap items-center gap-1"
+        >
+          <button
+            type="button"
+            aria-label="Freehand pen note"
+            aria-pressed={activeTool === 'pen'}
+            onClick={() => setActiveTool((prev) => (prev === 'pen' ? 'none' : 'pen'))}
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10px] ${
+              activeTool === 'pen'
+                ? 'border-[#3e5c76] bg-[#eef3f7] text-[#2c465c]'
+                : 'border-[#ded8ca] bg-white text-[#5c6155] hover:bg-[#f4f1e8]'
+            }`}
+          >
+            <Pencil className="h-3 w-3" />
+            <span>Pen</span>
+          </button>
+
+          <button
+            type="button"
+            aria-label="Add board note"
+            aria-pressed={activeTool === 'note'}
+            onClick={() => setActiveTool((prev) => (prev === 'note' ? 'none' : 'note'))}
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10px] ${
+              activeTool === 'note'
+                ? 'border-[#b85d38] bg-[#faf0e8] text-[#8a4224]'
+                : 'border-[#ded8ca] bg-white text-[#5c6155] hover:bg-[#f4f1e8]'
+            }`}
+          >
+            <StickyNote className="h-3 w-3" />
+            <span>Note</span>
+          </button>
+
+          <button
+            type="button"
+            aria-label="Highlight board region"
+            aria-pressed={activeTool === 'highlight_region'}
+            onClick={() =>
+              setActiveTool((prev) => (prev === 'highlight_region' ? 'none' : 'highlight_region'))
+            }
+            className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-1 font-mono text-[10px] ${
+              activeTool === 'highlight_region'
+                ? 'border-[#c2842c] bg-[#faf3e2] text-[#7a5216]'
+                : 'border-[#ded8ca] bg-white text-[#5c6155] hover:bg-[#f4f1e8]'
+            }`}
+          >
+            <Highlighter className="h-3 w-3" />
+            <span>Mark</span>
+          </button>
+
+          {studentAnnotations.length > 0 && (
+            <>
+              <button
+                type="button"
+                aria-label={annotationsVisible ? 'Hide student notes' : 'Show student notes'}
+                onClick={() => setAnnotationsVisible((prev) => !prev)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#ded8ca] bg-white px-2 py-1 font-mono text-[10px] text-[#5c6155] hover:bg-[#f4f1e8]"
+              >
+                {annotationsVisible ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                <span>{annotationsVisible ? 'Hide' : 'Show'}</span>
+              </button>
+              <button
+                type="button"
+                aria-label="Clear student notes"
+                onClick={() => setStudentAnnotations([])}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-[#e3c3be] bg-[#fbefed] px-2 py-1 font-mono text-[10px] text-[#8f2e24] hover:bg-[#f7dedb]"
+              >
+                <Eraser className="h-3 w-3" />
+                <span>Clear</span>
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {sceneError && (
+        <div className="border-b border-[#ecd5be] bg-[#faf2e4] px-5 py-2 text-[11px] text-[#754f25]">
+          Visual scene service note: {sceneError} Showing deterministic lesson board steps instead.
+        </div>
+      )}
+
       {/* Main dot-grid whiteboard canvas */}
-      <div className="whiteboard-surface min-h-[460px] flex-1 space-y-5 p-5 sm:p-7">
+      <div className="whiteboard-surface min-h-[460px] flex-1 space-y-5 p-4 sm:p-6">
+        {sceneFrames.length > 0 && (
+          <WhiteboardCanvas
+            title={currentFrame?.title ?? topic.title}
+            sceneState={sceneState}
+            animate={true}
+            reducedMotion={reducedMotion}
+            activeTool={activeTool}
+            annotations={studentAnnotations}
+            annotationsVisible={annotationsVisible}
+            onAddAnnotation={(ann) =>
+              setStudentAnnotations((prev) => [...prev, ann].slice(-40))
+            }
+          />
+        )}
+
+        {/* Active Step Narrative, Equation Reference & Progressive Frame History */}
         {visibleFrames.map((frame, index) => {
           const isCurrent = index === clampedIndex
           const containerRing = isCurrent
@@ -212,9 +385,9 @@ export function TeachingWhiteboard({
             <div
               key={frame.id}
               onClick={() => onSelectStep(index)}
-              className={`rounded-xl border p-5 transition-all ${containerRing}`}
+              className={`rounded-xl border p-4 sm:p-5 transition-all ${containerRing}`}
             >
-              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+              <div className="mb-2.5 flex flex-wrap items-start justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-medium ${
@@ -236,6 +409,65 @@ export function TeachingWhiteboard({
                   onInspectPage={onInspectPage}
                 />
               </div>
+
+              {frame.kind === 'scene' && (
+                <div className="space-y-3">
+                  <h3 className="m-0 font-serif text-base font-medium text-[#1f241d] sm:text-lg">
+                    {frame.title}
+                  </h3>
+                  <p className="m-0 text-xs leading-relaxed text-[#2d3129] sm:text-sm">
+                    {frame.explanation}
+                  </p>
+
+                  {frame.sceneFrame.checkpoint && (
+                    <div className="space-y-2 rounded-xl border border-[#dcd6c7] bg-[#f8f6f0] p-3.5">
+                      <div className="flex items-center gap-1.5 font-mono text-[10px] text-[#8a4d2c] uppercase">
+                        <HelpCircle className="h-3.5 w-3.5" />
+                        <span>Teaching Checkpoint</span>
+                      </div>
+                      <p className="m-0 text-xs font-medium text-[#1f241d] sm:text-sm">
+                        {frame.sceneFrame.checkpoint.prompt}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {frame.sceneFrame.checkpoint.hint && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              const cpId = frame.sceneFrame.checkpoint!.id
+                              setRevealedHints((prev) => ({ ...prev, [cpId]: !prev[cpId] }))
+                            }}
+                            className="cursor-pointer rounded-lg border border-[#dcd6c7] bg-white px-2.5 py-1 font-mono text-[10px] text-[#5c513e] hover:bg-[#efece3]"
+                          >
+                            {revealedHints[frame.sceneFrame.checkpoint.id] ? 'Hide hint' : 'Show hint'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            const cpId = frame.sceneFrame.checkpoint!.id
+                            setRevealedAnswers((prev) => ({ ...prev, [cpId]: !prev[cpId] }))
+                          }}
+                          className="cursor-pointer rounded-lg border border-[#cedcc9] bg-[#eef5ed] px-2.5 py-1 font-mono text-[10px] text-[#2e5231] hover:bg-[#e1ede0]"
+                        >
+                          {revealedAnswers[frame.sceneFrame.checkpoint.id] ? 'Hide answer' : 'Reveal answer'}
+                        </button>
+                      </div>
+                      {revealedHints[frame.sceneFrame.checkpoint.id] && frame.sceneFrame.checkpoint.hint && (
+                        <p className="m-0 rounded bg-[#faf3e6] px-2.5 py-1.5 text-[11px] text-[#734b24]">
+                          <strong>Hint:</strong> {frame.sceneFrame.checkpoint.hint}
+                        </p>
+                      )}
+                      {revealedAnswers[frame.sceneFrame.checkpoint.id] && (
+                        <p className="m-0 rounded bg-[#edf5ec] px-2.5 py-1.5 text-[11px] text-[#264228]">
+                          <strong>Answer:</strong> {frame.sceneFrame.checkpoint.expected_answer}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {frame.kind === 'overview' && (
                 <div className="space-y-4">
@@ -352,12 +584,14 @@ export function TeachingWhiteboard({
               {frame.kind === 'visual' && (
                 <div className="space-y-3">
                   <div className="flex items-center gap-2">
-                    <Eye className="h-4 w-4 text-[#b85d38]" />
+                    <Sparkles className="h-4 w-4 text-[#b85d38]" />
                     <h3 className="m-0 font-serif text-lg font-medium text-[#1f241d]">
                       {frame.visual.title}
                     </h3>
                   </div>
-                  <VisualDiagramCard visual={frame.visual} />
+                  <p className="m-0 text-xs leading-relaxed text-[#4d5247]">
+                    {frame.visual.description}
+                  </p>
                 </div>
               )}
 
@@ -463,6 +697,18 @@ export function TeachingWhiteboard({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              disabled={clampedIndex <= 0 && !isPlaying}
+              onClick={handleRestartClick}
+              aria-label="Restart steps"
+              className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#dcd6c7] bg-white px-2.5 py-1.5 text-xs font-medium text-[#2d3129] hover:bg-[#efece3] disabled:cursor-not-allowed disabled:opacity-40"
+              title="Reset board to Step 1"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Restart</span>
+            </button>
+
+            <button
+              type="button"
               disabled={clampedIndex <= 0}
               onClick={() => onSelectStep(Math.max(0, clampedIndex - 1))}
               className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[#dcd6c7] bg-white px-2.5 py-1.5 text-xs font-medium text-[#2d3129] hover:bg-[#efece3] disabled:cursor-not-allowed disabled:opacity-40"
@@ -541,7 +787,7 @@ export function TeachingWhiteboard({
           <p className="mt-2.5 mb-0 flex items-center gap-1.5 rounded-lg border border-[#e7d6be] bg-[#faf2e4] px-3 py-2 text-[11px] text-[#754f25]">
             <Layers className="h-3.5 w-3.5 shrink-0" />
             <span>
-              Synchronized TTS voice lecture playback arrives in upcoming Phases 3–5. Step-by-step
+              Synchronized TTS voice lecture playback arrives in upcoming Days 13–15. Step-by-step
               whiteboard narration remains active in Text Mode.
             </span>
           </p>

@@ -4,6 +4,7 @@ import type {
   ConversationTurnResponse,
 } from '../types/conversation'
 import type { TeachingMode } from '../types/qa'
+import type { WhiteboardContextSnapshot } from '../types/whiteboard'
 import { API_BASE, parseJsonOrThrow } from './client'
 
 export async function listDocumentConversations(
@@ -65,6 +66,7 @@ export async function sendConversationMessage(
     lesson_id?: string | null
     topic_id?: string | null
     client_request_id?: string
+    whiteboard_context?: WhiteboardContextSnapshot | null
   },
   signal?: AbortSignal,
 ): Promise<ConversationTurnResponse> {

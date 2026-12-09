@@ -210,6 +210,7 @@ class ConversationTutorService:
                 teaching_mode=effective_mode,
                 page_constraints=request.page_constraints,
                 conversation_history=history,
+                whiteboard_context=request.whiteboard_context,
             )
             answer = await self.grounded_qa_service.answer_question(
                 qa_req,

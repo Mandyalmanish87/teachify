@@ -15,6 +15,7 @@ from app.models.qa import (
     RetrievalDiagnostics,
     TeachingMode,
 )
+from app.models.whiteboard import WhiteboardContextSnapshot
 
 ConversationStatus = Literal["active", "archived"]
 MessageRole = Literal["user", "assistant"]
@@ -64,6 +65,7 @@ class ConversationMessageCreateRequest(BaseModel):
     topic_id: str | None = None
     page_constraints: list[int] | None = None
     client_request_id: str | None = Field(default=None, max_length=80)
+    whiteboard_context: WhiteboardContextSnapshot | None = None
 
     @model_validator(mode="after")
     def validate_safety(self) -> "ConversationMessageCreateRequest":

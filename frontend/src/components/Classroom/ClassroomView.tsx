@@ -28,6 +28,8 @@ import type {
 } from '../../types/lesson'
 import type { CitationInspectionTarget } from '../../types/qa'
 import { CurriculumPanel } from '../Curriculum/CurriculumPanel'
+import { generateWhiteboardScene } from '../../api/whiteboard'
+import type { WhiteboardFrameScene, WhiteboardSceneSequence } from '../../types/whiteboard'
 import { DocumentOverview } from '../DocumentOverview'
 import { KnowledgeExplorer } from '../Knowledge/KnowledgeExplorer'
 import { LessonGeneratorCard } from '../LessonPlanner/LessonGeneratorCard'
@@ -36,6 +38,10 @@ import { PageTextExplorer } from '../PageTextExplorer'
 import { SectionOutline } from '../SectionOutline'
 import { TeachingWhiteboard } from './TeachingWhiteboard'
 import { TutorPanel } from './TutorPanel'
+import {
+  buildWhiteboardContextSnapshot,
+  reconstructSceneAtStep,
+} from './whiteboardSceneReducer'
 import { buildBoardFrames } from './whiteboardSteps'
 
 export type ClassroomSubTab = 'whiteboard' | 'curriculum' | 'knowledge' | 'source'
@@ -132,6 +138,9 @@ export function ClassroomView({
   const [showAllSteps, setShowAllSteps] = useState(false)
   const [isPlaying, setIsPlaying] = useState(false)
   const [interactionMode, setInteractionMode] = useState<'text' | 'voice'>('text')
+  const [whiteboardScene, setWhiteboardScene] = useState<WhiteboardSceneSequence | null>(null)
+  const [whiteboardLoading, setWhiteboardLoading] = useState(false)
+  const [whiteboardError, setWhiteboardError] = useState('')
 
   const activeTopicIndex = useMemo(() => {
     if (!activeLesson || activeLesson.topics.length === 0) return 0
@@ -140,29 +149,93 @@ export function ClassroomView({
   }, [activeLesson, selectedTopicId])
 
   const activeTopic = activeLesson?.topics[activeTopicIndex] ?? null
+
+  useEffect(() => {
+    if (!document || !activeLesson || !activeTopic) {
+      setWhiteboardScene(null)
+      return
+    }
+    let cancelled = false
+    const controller = new AbortController()
+    setWhiteboardScene(null)
+    setWhiteboardLoading(true)
+    setWhiteboardError('')
+    void generateWhiteboardScene(
+      {
+        document_id: document.document_id,
+        curriculum_id: curriculum?.id ?? null,
+        lesson_id: activeLesson.lesson_id,
+        topic_id: activeTopic.id,
+        force_regenerate: false,
+      },
+      { signal: controller.signal },
+    )
+      .then((scene) => {
+        if (!cancelled) setWhiteboardScene(scene)
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+        // Gracefully keep deterministic local board frames in tests or unsupported endpoints
+        if (!cancelled) setWhiteboardScene(null)
+      })
+      .finally(() => {
+        if (!cancelled) setWhiteboardLoading(false)
+      })
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [document?.document_id, curriculum?.id, activeLesson?.lesson_id, activeTopic?.id])
+
   const frames = useMemo(
-    () => (activeTopic ? buildBoardFrames(activeTopic) : []),
-    [activeTopic],
+    () => (activeTopic ? buildBoardFrames(activeTopic, whiteboardScene) : []),
+    [activeTopic, whiteboardScene],
   )
+
+  const sceneFrames = useMemo(
+    () =>
+      frames
+        .map((f) => f.sceneFrame)
+        .filter((sf): sf is WhiteboardFrameScene => Boolean(sf)),
+    [frames],
+  )
+
+  const currentClampedIndex = Math.min(stepIndex, Math.max(frames.length - 1, 0))
+  const currentFrame = frames[currentClampedIndex] ?? null
+
+  const whiteboardContext = useMemo(() => {
+    if (!activeTopic || frames.length === 0 || sceneFrames.length === 0) return null
+    const reconstructed = reconstructSceneAtStep(sceneFrames, currentClampedIndex)
+    return buildWhiteboardContextSnapshot({
+      sceneTitle: whiteboardScene?.title ?? activeTopic.title,
+      stepNumber: currentClampedIndex + 1,
+      totalSteps: frames.length,
+      stepTitle: currentFrame?.title ?? activeTopic.title,
+      stepExplanation:
+        currentFrame?.kind === 'scene'
+          ? currentFrame.explanation
+          : currentFrame?.sceneFrame?.explanation ?? activeTopic.summary,
+      state: reconstructed,
+    })
+  }, [activeTopic, whiteboardScene, frames.length, sceneFrames, currentClampedIndex, currentFrame])
 
   useEffect(() => {
     setStepIndex(0)
     setIsPlaying(false)
-  }, [activeTopic?.id, activeLesson?.lesson_id])
+  }, [activeTopic?.id, activeLesson?.lesson_id, whiteboardScene?.id])
 
   useEffect(() => {
     if (!isPlaying || frames.length <= 1) return
-    const timer = window.setInterval(() => {
-      setStepIndex((prev) => {
-        if (prev >= frames.length - 1) {
-          setIsPlaying(false)
-          return prev
-        }
-        return prev + 1
-      })
-    }, 3500)
-    return () => window.clearInterval(timer)
-  }, [isPlaying, frames.length])
+    if (stepIndex >= frames.length - 1) {
+      setIsPlaying(false)
+      return
+    }
+    const duration = frames[stepIndex]?.sceneFrame?.duration_ms ?? 3500
+    const timer = window.setTimeout(() => {
+      setStepIndex((prev) => Math.min(frames.length - 1, prev + 1))
+    }, duration)
+    return () => window.clearTimeout(timer)
+  }, [isPlaying, stepIndex, frames])
 
   function handleTogglePlay() {
     if (stepIndex >= frames.length - 1 && !isPlaying) {
@@ -172,6 +245,33 @@ export function ClassroomView({
     }
     setShowAllSteps(false)
     setIsPlaying((prev) => !prev)
+  }
+
+  function handleRestartBoard() {
+    setIsPlaying(false)
+    setShowAllSteps(false)
+    setStepIndex(0)
+  }
+
+  async function handleRegenerateWhiteboardScene() {
+    if (!document || !activeLesson || !activeTopic || whiteboardLoading) return
+    setWhiteboardLoading(true)
+    setWhiteboardError('')
+    try {
+      const rebuilt = await generateWhiteboardScene({
+        document_id: document.document_id,
+        curriculum_id: curriculum?.id ?? null,
+        lesson_id: activeLesson.lesson_id,
+        topic_id: activeTopic.id,
+        force_regenerate: true,
+      })
+      setWhiteboardScene(rebuilt)
+      setStepIndex(0)
+    } catch (err) {
+      setWhiteboardError(err instanceof Error ? err.message : 'Unable to regenerate board scene.')
+    } finally {
+      setWhiteboardLoading(false)
+    }
   }
 
   if (loadingDetail) {
@@ -355,6 +455,9 @@ export function ClassroomView({
               totalTopics={activeLesson.topics.length}
               sections={document.sections}
               frames={frames}
+              backendScene={whiteboardScene}
+              sceneLoading={whiteboardLoading}
+              sceneError={whiteboardError}
               activeStepIndex={stepIndex}
               showAllSteps={showAllSteps}
               isPlaying={isPlaying}
@@ -363,6 +466,7 @@ export function ClassroomView({
                 setIsPlaying(false)
                 setStepIndex(idx)
               }}
+              onRestart={handleRestartBoard}
               onToggleShowAll={() => setShowAllSteps((prev) => !prev)}
               onTogglePlay={handleTogglePlay}
               onSwitchMode={setInteractionMode}
@@ -377,6 +481,7 @@ export function ClassroomView({
                 }
               }}
               onInspectPage={onInspectPage}
+              onRegenerateScene={() => void handleRegenerateWhiteboardScene()}
             />
 
             <TutorPanel
@@ -387,6 +492,7 @@ export function ClassroomView({
               sections={document.sections}
               frames={frames}
               activeStepIndex={stepIndex}
+              whiteboardContext={whiteboardContext}
               generating={generatingLesson}
               onSelectTopic={onSelectTopic}
               onSelectStep={(idx) => {

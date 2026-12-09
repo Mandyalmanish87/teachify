@@ -435,6 +435,26 @@ CREATE TABLE IF NOT EXISTS document_evidence_index_state (
 
 CREATE INDEX IF NOT EXISTS idx_evidence_doc_page_para
     ON document_evidence_units(document_id, page_number ASC, paragraph_index ASC);
+
+CREATE TABLE IF NOT EXISTS whiteboard_scenes (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    curriculum_id TEXT,
+    lesson_id TEXT,
+    topic_id TEXT,
+    scope_key TEXT NOT NULL,
+    title TEXT NOT NULL,
+    scene_json TEXT NOT NULL,
+    scene_version TEXT NOT NULL DEFAULT '1.0',
+    provider TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(document_id, scope_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_whiteboard_scenes_doc_updated
+    ON whiteboard_scenes(document_id, updated_at DESC);
 """
 
 

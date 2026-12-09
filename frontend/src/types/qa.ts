@@ -1,4 +1,5 @@
 import type { SourceReference } from './lesson'
+import type { WhiteboardContextSnapshot } from './whiteboard'
 
 export interface ConversationTurn {
   role: 'user' | 'assistant'
@@ -109,6 +110,7 @@ export interface GroundedAnswerRequest {
   teaching_mode?: TeachingMode
   page_constraints?: number[] | null
   conversation_history?: ConversationTurn[]
+  whiteboard_context?: WhiteboardContextSnapshot | null
 }
 
 export interface GroundedAnswerResponse {

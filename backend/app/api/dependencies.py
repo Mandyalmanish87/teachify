@@ -9,12 +9,14 @@ from app.db.document_repository import DocumentRepository
 from app.db.evidence_repository import EvidenceRepository
 from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lesson_repository import LessonRepository
+from app.db.whiteboard_repository import WhiteboardRepository
 from app.services.conversation_service import ConversationTutorService
 from app.services.curriculum_planner import CurriculumPlannerService
 from app.services.document_service import DocumentService
 from app.services.document_understanding import DocumentUnderstandingService
 from app.services.grounded_qa import GroundedQAService
 from app.services.lesson_planner import LessonPlannerService
+from app.services.whiteboard_service import WhiteboardService
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -86,3 +88,13 @@ def get_conversation_tutor_service(
 def get_evidence_repository(request: Request) -> EvidenceRepository:
     """Return the Day 9 persisted PDF evidence unit repository."""
     return request.app.state.evidence_repository
+
+
+def get_whiteboard_repository(request: Request) -> WhiteboardRepository:
+    """Return the Day 10 persisted whiteboard scenes SQLite repository."""
+    return request.app.state.whiteboard_repository
+
+
+def get_whiteboard_service(request: Request) -> WhiteboardService:
+    """Return the Day 10 interactive whiteboard scene generation service."""
+    return request.app.state.whiteboard_service

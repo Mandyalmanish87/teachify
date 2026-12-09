@@ -31,6 +31,7 @@ from app.models.qa import (
     TeachingMode,
     audit_grounded_answer_citations,
 )
+from app.models.whiteboard import WhiteboardContextSnapshot
 from app.providers.base import AIProvider
 from app.services.document_context import (
     DocumentContextBuilder,
@@ -171,16 +172,49 @@ def _unit_to_citation(unit: DocumentEvidenceUnit) -> EvidenceCitation:
     )
 
 
+def _format_whiteboard_note(wb: WhiteboardContextSnapshot | None) -> str:
+    if wb is None:
+        return ""
+    lines = [
+        f"ACTIVE_WHITEBOARD_STEP ({wb.step_number}/{wb.total_steps}): {wb.step_title or wb.scene_title}"
+    ]
+    if wb.step_explanation:
+        lines.append(f"Step Summary: {wb.step_explanation[:260]}")
+    if wb.visible_objects:
+        objs = "; ".join(
+            f"{o.id} ({o.type}: {o.label or o.role_hint})"
+            for o in wb.visible_objects[:15]
+            if (o.label or o.role_hint or o.type in {"arrow", "equation", "highlight"})
+        )
+        if objs:
+            lines.append(f"Visible Board Objects: {objs[:420]}")
+    if wb.highlighted_ids:
+        lines.append(f"Highlighted Object IDs: {', '.join(wb.highlighted_ids[:8])}")
+    if wb.equations:
+        lines.append(f"Equations Shown on Board: {'; '.join(wb.equations[:6])}")
+    if wb.previous_equations:
+        lines.append(f"Earlier Step Equations: {'; '.join(wb.previous_equations[:6])}")
+    return "\n".join(lines)
+
+
 def _bound_conversation_history(
-    turns: list[ConversationTurn], *, lesson_summary: str = ""
+    turns: list[ConversationTurn],
+    *,
+    lesson_summary: str = "",
+    whiteboard_summary: str = "",
 ) -> list[tuple[str, str]]:
     bounded: list[tuple[str, str]] = []
     remaining = _MAX_HISTORY_CHARS
 
     if lesson_summary:
-        clipped = lesson_summary[:800]
+        clipped = lesson_summary[:650]
         bounded.append(("system", clipped))
         remaining -= len(clipped)
+
+    if whiteboard_summary:
+        clipped_wb = whiteboard_summary[:750]
+        bounded.append(("system", clipped_wb))
+        remaining -= len(clipped_wb)
 
     for turn in turns[-_MAX_HISTORY_TURNS:]:
         text = turn.content.strip()
@@ -716,8 +750,11 @@ class GroundedQAService:
                         topic_part = f" | Current Topic: {topic.title}"
                 lesson_context_note = f"Active Lesson: {lesson.subject}{topic_part}"
 
+        wb_note = _format_whiteboard_note(request.whiteboard_context)
         history_turns = _bound_conversation_history(
-            request.conversation_history, lesson_summary=lesson_context_note
+            request.conversation_history,
+            lesson_summary=lesson_context_note,
+            whiteboard_summary=wb_note,
         )
         ctx = self.context_builder.build_question_context(
             document_id=request.document_id,

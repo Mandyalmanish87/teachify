@@ -11,6 +11,7 @@ from app.models.lesson import (
     assert_safe_strings,
     assert_safe_text,
 )
+from app.models.whiteboard import WhiteboardContextSnapshot
 
 TeachingMode = Literal["explain_simply", "step_by_step", "deep_dive", "exam_prep"]
 GroundingStatus = Literal["grounded", "partially_grounded", "insufficient_source"]
@@ -40,6 +41,7 @@ class GroundedAnswerRequest(BaseModel):
     teaching_mode: TeachingMode = "step_by_step"
     page_constraints: list[int] | None = None
     conversation_history: list[ConversationTurn] = Field(default_factory=list, max_length=10)
+    whiteboard_context: WhiteboardContextSnapshot | None = None
 
     @model_validator(mode="after")
     def validate_safety(self) -> "GroundedAnswerRequest":
