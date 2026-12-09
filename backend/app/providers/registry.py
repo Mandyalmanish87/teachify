@@ -14,8 +14,10 @@ def _build_gemini_provider(settings: Settings) -> AIProvider:
     return GeminiProvider(
         api_key=settings.gemini_api_key,
         model=settings.gemini_model,
+        fallback_models=settings.gemini_fallback_model_list,
         timeout_seconds=settings.ai_timeout_seconds,
         max_retries=settings.ai_max_retries,
+        max_output_tokens=settings.ai_max_output_tokens,
     )
 
 

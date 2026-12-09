@@ -11,12 +11,13 @@ from app.core.config import Settings
 from app.core.exceptions import (
     AIAuthenticationError,
     AIConfigurationError,
+    AIInvalidModelError,
     AIInvalidResponseError,
     AIQuotaExceededError,
     AITimeoutError,
 )
 from app.providers.base import AIProvider, AIUsageMetadata, StructuredGenerationResult
-from app.providers.gemini import GeminiProvider
+from app.providers.gemini import GeminiProvider, _extract_retry_after_seconds
 from app.providers.registry import create_ai_provider, list_registered_providers, register_ai_provider
 
 
@@ -41,15 +42,16 @@ class _DummyProvider(AIProvider):
         user_prompt: str,
         response_model,
         temperature: float = 0.2,
+        max_output_tokens: int | None = None,
     ) -> StructuredGenerationResult:
         raise NotImplementedError
 
 
 def test_registry_resolves_gemini_and_allows_custom_provider():
     assert "gemini" in list_registered_providers()
-    provider = create_ai_provider(Settings(gemini_api_key="test-key", gemini_model="gemini-2.5-flash"))
+    provider = create_ai_provider(Settings(gemini_api_key="test-key", gemini_model="gemini-3.7-flash"))
     assert provider.provider_name == "gemini"
-    assert provider.model_name == "gemini-2.5-flash"
+    assert provider.model_name == "gemini-3.7-flash"
 
     register_ai_provider("dummy", lambda _settings: _DummyProvider())
     custom = create_ai_provider(Settings(ai_provider="dummy"))
@@ -61,7 +63,7 @@ def test_registry_resolves_gemini_and_allows_custom_provider():
 
 @pytest.mark.anyio
 async def test_gemini_provider_missing_api_key_raises_config_error():
-    provider = GeminiProvider(api_key="", model="gemini-2.5-flash")
+    provider = GeminiProvider(api_key="", model="gemini-3.7-flash")
     with pytest.raises(AIConfigurationError):
         await provider.generate_structured(
             system_prompt="sys",
@@ -71,19 +73,27 @@ async def test_gemini_provider_missing_api_key_raises_config_error():
 
 
 @pytest.mark.anyio
-async def test_gemini_provider_parses_structured_json_and_usage():
+async def test_gemini_provider_parses_structured_json_and_clamps_output_tokens():
+    observed_configs = []
+
     def fake_client():
-        def generate_content(**_kwargs):
+        def generate_content(**kwargs):
+            observed_configs.append(kwargs["config"])
             return SimpleNamespace(
                 text='{"topic": "Linear Independence", "score": 9}',
                 usage_metadata=SimpleNamespace(prompt_token_count=120, candidates_token_count=45),
+                candidates=[SimpleNamespace(finish_reason="STOP")],
             )
 
-        return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+        def get_model(*, model):
+            return SimpleNamespace(output_token_limit=4096)
+
+        return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content, get=get_model))
 
     provider = GeminiProvider(
         api_key="unused-because-factory",
-        model="gemini-2.5-flash",
+        model="gemini-3.7-flash",
+        max_output_tokens=8192,
         client_factory=fake_client,
     )
     result = await provider.generate_structured(
@@ -94,13 +104,15 @@ async def test_gemini_provider_parses_structured_json_and_usage():
 
     assert result.parsed == _SampleSchema(topic="Linear Independence", score=9)
     assert result.usage.provider == "gemini"
-    assert result.usage.model == "gemini-2.5-flash"
+    assert result.usage.model == "gemini-3.7-flash"
+    assert result.usage.fallback_used is False
     assert result.usage.input_tokens == 120
     assert result.usage.output_tokens == 45
+    assert observed_configs[0].max_output_tokens == 4096
 
 
 @pytest.mark.anyio
-async def test_gemini_provider_rejects_malformed_json_and_missing_fields():
+async def test_gemini_provider_rejects_malformed_json_missing_fields_and_truncation():
     def bad_json_client():
         return SimpleNamespace(
             models=SimpleNamespace(
@@ -110,7 +122,7 @@ async def test_gemini_provider_rejects_malformed_json_and_missing_fields():
 
     provider_bad_json = GeminiProvider(
         api_key="key",
-        model="gemini-2.5-flash",
+        model="gemini-3.7-flash",
         max_retries=0,
         client_factory=bad_json_client,
     )
@@ -130,12 +142,36 @@ async def test_gemini_provider_rejects_malformed_json_and_missing_fields():
 
     provider_missing = GeminiProvider(
         api_key="key",
-        model="gemini-2.5-flash",
+        model="gemini-3.7-flash",
         max_retries=0,
         client_factory=missing_field_client,
     )
     with pytest.raises(AIInvalidResponseError):
         await provider_missing.generate_structured(
+            system_prompt="sys",
+            user_prompt="usr",
+            response_model=_SampleSchema,
+        )
+
+    def truncated_client():
+        return SimpleNamespace(
+            models=SimpleNamespace(
+                generate_content=lambda **_kw: SimpleNamespace(
+                    text='{"topic": "Cut off',
+                    usage_metadata=None,
+                    candidates=[SimpleNamespace(finish_reason="MAX_TOKENS")],
+                )
+            )
+        )
+
+    provider_trunc = GeminiProvider(
+        api_key="key",
+        model="gemini-3.7-flash",
+        max_retries=0,
+        client_factory=truncated_client,
+    )
+    with pytest.raises(AIInvalidResponseError, match="truncated"):
+        await provider_trunc.generate_structured(
             system_prompt="sys",
             user_prompt="usr",
             response_model=_SampleSchema,
@@ -155,7 +191,7 @@ async def test_gemini_provider_handles_auth_error_quota_retry_and_timeout():
 
     auth_provider = GeminiProvider(
         api_key="bad-key",
-        model="gemini-2.5-flash",
+        model="gemini-3.7-flash",
         max_retries=2,
         retry_backoff_seconds=0.01,
         client_factory=auth_error_client,
@@ -166,7 +202,7 @@ async def test_gemini_provider_handles_auth_error_quota_retry_and_timeout():
             user_prompt="usr",
             response_model=_SampleSchema,
         )
-    assert calls["auth"] == 1  # Auth failures are never retried.
+    assert calls["auth"] == 1
 
     def quota_client():
         def generate_content(**_kw):
@@ -179,7 +215,7 @@ async def test_gemini_provider_handles_auth_error_quota_retry_and_timeout():
 
     quota_provider = GeminiProvider(
         api_key="key",
-        model="gemini-2.5-flash",
+        model="gemini-3.7-flash",
         max_retries=2,
         retry_backoff_seconds=0.01,
         client_factory=quota_client,
@@ -200,7 +236,7 @@ async def test_gemini_provider_handles_auth_error_quota_retry_and_timeout():
 
     exhausted_provider = GeminiProvider(
         api_key="key",
-        model="gemini-2.5-flash",
+        model="gemini-3.7-flash",
         max_retries=1,
         retry_backoff_seconds=0.01,
         client_factory=always_quota_client,
@@ -221,7 +257,7 @@ async def test_gemini_provider_handles_auth_error_quota_retry_and_timeout():
 
     timeout_provider = GeminiProvider(
         api_key="key",
-        model="gemini-2.5-flash",
+        model="gemini-3.7-flash",
         max_retries=1,
         retry_backoff_seconds=0.01,
         client_factory=timeout_client,
@@ -233,6 +269,88 @@ async def test_gemini_provider_handles_auth_error_quota_retry_and_timeout():
             response_model=_SampleSchema,
         )
     assert calls["timeout"] == 2
+
+
+@pytest.mark.anyio
+async def test_gemini_provider_falls_back_on_overload_timeout_and_invalid_model():
+    attempted: list[str] = []
+
+    def fallback_client():
+        def generate_content(*, model, **_kw):
+            attempted.append(model)
+            if model == "gemini-3.7-flash":
+                raise genai_errors.ServerError(503, {"error": {"message": "high demand"}})
+            if model == "gemini-3.8-flash":
+                raise genai_errors.ServerError(504, {"error": {"message": "DEADLINE_EXCEEDED"}})
+            if model == "gemini-missing":
+                raise genai_errors.ClientError(404, {"error": {"message": "model not found"}})
+            return SimpleNamespace(
+                text='{"topic": "BJT Biasing", "score": 10}',
+                usage_metadata=SimpleNamespace(prompt_token_count=50, candidates_token_count=20),
+            )
+
+        return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+
+    provider = GeminiProvider(
+        api_key="key",
+        model="gemini-3.7-flash",
+        fallback_models=["gemini-3.8-flash", "gemini-missing", "gemini-3.1-flash-lite"],
+        max_retries=1,
+        retry_backoff_seconds=0.005,
+        client_factory=fallback_client,
+    )
+    result = await provider.generate_structured(
+        system_prompt="sys",
+        user_prompt="usr",
+        response_model=_SampleSchema,
+    )
+
+    assert result.usage.model == "gemini-3.1-flash-lite"
+    assert result.usage.fallback_used is True
+    assert "gemini-3.7-flash" in result.usage.attempted_models
+    assert "gemini-3.1-flash-lite" in result.usage.attempted_models
+    # 504 timeout & 404 invalid model advance immediately without wasting retries on dead models
+    assert attempted.count("gemini-3.8-flash") == 1
+    assert attempted.count("gemini-missing") == 1
+
+    # Cooldown prioritizes healthy fallback model on immediate subsequent calls
+    second = await provider.generate_structured(
+        system_prompt="sys",
+        user_prompt="usr2",
+        response_model=_SampleSchema,
+    )
+    assert second.usage.model == "gemini-3.1-flash-lite"
+    assert second.usage.attempted_models == ("gemini-3.1-flash-lite",)
+
+    # If every configured model is 404 invalid, raise AIInvalidModelError
+    def all_404_client():
+        return SimpleNamespace(
+            models=SimpleNamespace(
+                generate_content=lambda **_kw: (_ for _ in ()).throw(
+                    genai_errors.ClientError(404, {"error": {"message": "not found"}})
+                )
+            )
+        )
+
+    bad_model_provider = GeminiProvider(
+        api_key="key",
+        model="nonexistent-model",
+        client_factory=all_404_client,
+    )
+    with pytest.raises(AIInvalidModelError):
+        await bad_model_provider.generate_structured(
+            system_prompt="sys",
+            user_prompt="usr",
+            response_model=_SampleSchema,
+        )
+
+
+def test_retry_after_header_parsing():
+    err = SimpleNamespace(response=SimpleNamespace(headers={"Retry-After": "1.5"}))
+    assert _extract_retry_after_seconds(err) == 1.5
+
+    capped = SimpleNamespace(response=SimpleNamespace(headers={"retry-after": "120"}))
+    assert _extract_retry_after_seconds(capped) == 30.0
 
 
 @pytest.mark.anyio

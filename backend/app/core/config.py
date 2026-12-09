@@ -28,9 +28,13 @@ class Settings(BaseSettings):
     # Provider-independent AI configuration (backend-only)
     ai_provider: str = Field(default="gemini")
     gemini_api_key: str = Field(default="")
-    gemini_model: str = Field(default="gemini-2.5-flash")
+    gemini_model: str = Field(default="gemini-3.7-flash")
+    gemini_fallback_models: str = Field(
+        default="gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3.6-flash,gemini-3.5-flash"
+    )
     ai_timeout_seconds: int = Field(default=60, ge=1, le=300)
     ai_max_retries: int = Field(default=2, ge=0, le=5)
+    ai_max_output_tokens: int = Field(default=8192, ge=512, le=65536)
     lesson_context_max_chars: int = Field(default=24000, ge=1500, le=200000)
     lesson_context_max_pages: int = Field(default=12, ge=1, le=100)
 
@@ -52,6 +56,18 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
+
+    @property
+    def gemini_fallback_model_list(self) -> list[str]:
+        primary = self.gemini_model.strip()
+        seen = {primary} if primary else set()
+        models: list[str] = []
+        for item in self.gemini_fallback_models.split(","):
+            name = item.strip()
+            if name and name not in seen:
+                seen.add(name)
+                models.append(name)
+        return models
 
 
 @lru_cache

@@ -90,7 +90,10 @@ class AIConfigurationError(AppError):
 class AIAuthenticationError(AppError):
     """Raised when the upstream AI provider rejects backend credentials."""
 
-    def __init__(self, detail: str = "AI provider authentication failed. Check backend API credentials.") -> None:
+    def __init__(
+        self,
+        detail: str = "AI provider authentication failed. Check GEMINI_API_KEY in backend/.env.",
+    ) -> None:
         super().__init__(
             status_code=502,
             code="ai_authentication_failed",
@@ -98,10 +101,27 @@ class AIAuthenticationError(AppError):
         )
 
 
+class AIInvalidModelError(AppError):
+    """Raised when the configured AI model does not exist or rejects the request schema."""
+
+    def __init__(
+        self,
+        detail: str = "The configured AI model is unavailable or unsupported. Check GEMINI_MODEL in backend/.env.",
+    ) -> None:
+        super().__init__(
+            status_code=502,
+            code="ai_invalid_model",
+            detail=detail,
+        )
+
+
 class AIQuotaExceededError(AppError):
     """Raised when the upstream AI provider returns rate-limit or quota errors."""
 
-    def __init__(self, detail: str = "AI provider quota or rate limit exceeded. Please try again shortly.") -> None:
+    def __init__(
+        self,
+        detail: str = "AI provider quota or rate limit was exceeded. Please wait briefly before retrying.",
+    ) -> None:
         super().__init__(
             status_code=429,
             code="ai_quota_exceeded",
@@ -109,10 +129,27 @@ class AIQuotaExceededError(AppError):
         )
 
 
-class AITimeoutError(AppError):
-    """Raised when an AI provider call exceeds the configured timeout."""
+class AIProviderOverloadedError(AppError):
+    """Raised when all configured AI models report temporary overload (503/502/500)."""
 
-    def __init__(self, detail: str = "The AI provider timed out while generating the learning path.") -> None:
+    def __init__(
+        self,
+        detail: str = "All configured AI models are temporarily overloaded. Any completed lesson stages were saved and can be resumed.",
+    ) -> None:
+        super().__init__(
+            status_code=503,
+            code="ai_provider_overloaded",
+            detail=detail,
+        )
+
+
+class AITimeoutError(AppError):
+    """Raised when AI generation exceeds request timeout across retries/fallbacks."""
+
+    def __init__(
+        self,
+        detail: str = "The AI provider timed out before completing the response. Any completed topics were saved and can be resumed.",
+    ) -> None:
         super().__init__(
             status_code=504,
             code="ai_timeout",

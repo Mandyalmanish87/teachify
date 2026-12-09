@@ -18,6 +18,8 @@ class AIUsageMetadata:
     latency_ms: int
     input_tokens: int | None = None
     output_tokens: int | None = None
+    fallback_used: bool = False
+    attempted_models: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -40,7 +42,7 @@ class AIProvider(ABC):
     @property
     @abstractmethod
     def model_name(self) -> str:
-        """Configured model identifier used by this provider."""
+        """Primary configured model identifier used by this provider."""
 
     @abstractmethod
     async def generate_structured(
@@ -50,5 +52,6 @@ class AIProvider(ABC):
         user_prompt: str,
         response_model: type[TModel],
         temperature: float = 0.2,
+        max_output_tokens: int | None = None,
     ) -> StructuredGenerationResult[TModel]:
         """Generate and validate a Pydantic-structured response from prompts."""
