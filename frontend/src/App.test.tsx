@@ -292,6 +292,9 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
       if (url.endsWith(`/api/documents/${DOC_ID}/lessons`) && method === 'GET') {
         return Promise.resolve(jsonResponse(savedLessons))
       }
+      if (url.endsWith(`/api/lessons/${SAMPLE_LESSON.lesson_id}`) && method === 'GET') {
+        return Promise.resolve(jsonResponse(SAMPLE_LESSON))
+      }
       if (url.endsWith(`/api/documents/${DOC_ID}/lesson-status`) && method === 'GET') {
         return Promise.resolve(jsonResponse(currentStatus))
       }
@@ -335,6 +338,9 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
     })
 
     render(<App />)
+
+    await screen.findByText('Calculus Foundations')
+    await user.click(screen.getByRole('button', { name: /Generate lesson/i }))
 
     expect(
       await screen.findByRole('heading', { name: 'Calculus Foundations' }),
@@ -447,6 +453,8 @@ describe('Phase 2 AI Lesson Planner workflow', () => {
     })
 
     render(<App />)
+    await screen.findByText('Calculus Foundations')
+    await user.click(screen.getByRole('button', { name: /Generate lesson/i }))
     await screen.findByRole('heading', { name: 'Calculus Foundations' })
 
     await user.click(screen.getByRole('button', { name: /Generate Learning Path/i }))
