@@ -130,6 +130,7 @@ export default function App() {
   const [lessons, setLessons] = useState<LessonSummary[]>([])
   const [activeLesson, setActiveLesson] = useState<LessonPlan | null>(null)
   const [generatingLesson, setGeneratingLesson] = useState(false)
+  const [generationStartedAtMs, setGenerationStartedAtMs] = useState<number>(0)
   const [generationStatus, setGenerationStatus] = useState<LessonGenerationStatus | null>(null)
   const [lessonErrorInfo, setLessonErrorInfo] = useState<LessonErrorInfo | null>(null)
   const [selectedTopicId, setSelectedTopicId] = useState<string | null>(null)
@@ -211,7 +212,10 @@ export default function App() {
       try {
         const status = await getLessonGenerationStatus(activeDocument.document_id)
         if (!cancelled) {
-          setGenerationStatus(status)
+          const updatedMs = status.updated_at ? Date.parse(status.updated_at) : 0
+          if (status.status === 'running' || updatedMs >= generationStartedAtMs - 1000) {
+            setGenerationStatus(status)
+          }
         }
       } catch {
         // Ignore transient polling hiccups while main POST completes
@@ -227,7 +231,7 @@ export default function App() {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [generatingLesson, activeDocument])
+  }, [generatingLesson, activeDocument, generationStartedAtMs])
 
   async function handleUpload(file: File) {
     setUploading(true)
@@ -304,6 +308,8 @@ export default function App() {
     forceRegenerate: boolean
   }) {
     if (!activeDocument) return
+    setGenerationStartedAtMs(Date.now())
+    setGenerationStatus(null)
     setGeneratingLesson(true)
     setLessonErrorInfo(null)
     try {
@@ -416,10 +422,10 @@ export default function App() {
                     setActiveTab('learning-path')
                     setReturnedFromCitation(false)
                   }}
-                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-[8px] px-4 py-2 text-xs font-medium transition-colors ${
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-[8px] px-4 py-2 text-xs font-medium ${
                     activeTab === 'learning-path'
                       ? 'bg-[#303c32] text-[#fffdf6]'
-                      : 'text-[#4d5047] hover:bg-[#ece8dc]'
+                      : 'bg-transparent text-[#4d5047] hover:bg-[#ece8dc]'
                   }`}
                 >
                   <Sparkles className="h-3.5 w-3.5" />
@@ -436,10 +442,10 @@ export default function App() {
                   role="tab"
                   aria-selected={activeTab === 'source'}
                   onClick={() => setActiveTab('source')}
-                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-[8px] px-4 py-2 text-xs font-medium transition-colors ${
+                  className={`inline-flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-[8px] px-4 py-2 text-xs font-medium ${
                     activeTab === 'source'
                       ? 'bg-[#303c32] text-[#fffdf6]'
-                      : 'text-[#4d5047] hover:bg-[#ece8dc]'
+                      : 'bg-transparent text-[#4d5047] hover:bg-[#ece8dc]'
                   }`}
                 >
                   <BookOpenText className="h-3.5 w-3.5" />

@@ -44,44 +44,44 @@ export function TopicAccordionItem({
           : 'border-[#e4e0d6] bg-[#fdfcf9]'
       }`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 p-4">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          onClick={onToggleExpand}
-          className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 border-0 bg-transparent p-0 text-left"
-        >
-          {expanded ? (
-            <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-[#a45d40]" />
-          ) : (
-            <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-[#77786e]" />
-          )}
+      <div className="p-4">
+        <div className="flex items-start justify-between gap-3">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            onClick={onToggleExpand}
+            className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 border-0 bg-transparent p-0 text-left"
+          >
+            {expanded ? (
+              <ChevronDown className="mt-0.5 h-4 w-4 shrink-0 text-[#a45d40]" />
+            ) : (
+              <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-[#77786e]" />
+            )}
 
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded bg-[#eae6dc] px-1.5 py-0.5 font-mono text-[10px] text-[#5e5f55]">
-                TOPIC {topic.order_index + 1}
-              </span>
-              <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#77786e]">
-                <Clock className="h-3 w-3" />
-                {topic.estimated_minutes} min
-              </span>
-              <span className="font-mono text-[10px] text-[#77786e]">
-                · {topic.teaching_strategy.approach.replace(/_/g, ' ')}
-              </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded bg-[#eae6dc] px-1.5 py-0.5 font-mono text-[10px] text-[#5e5f55]">
+                  TOPIC {topic.order_index + 1}
+                </span>
+                <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#77786e]">
+                  <Clock className="h-3 w-3" />
+                  {topic.estimated_minutes} min
+                </span>
+                <span className="font-mono text-[10px] text-[#77786e]">
+                  · {topic.teaching_strategy.approach.replace(/_/g, ' ')}
+                </span>
+              </div>
+              <h4 className="mt-1.5 mb-1 text-base font-semibold tracking-[-0.02em] text-[#262923]">
+                {topic.title}
+              </h4>
+              <p className="m-0 text-xs leading-relaxed text-[#5c5d53]">{topic.summary}</p>
             </div>
-            <h4 className="mt-1.5 mb-1 text-base font-semibold tracking-[-0.02em] text-[#262923]">
-              {topic.title}
-            </h4>
-            <p className="m-0 text-xs leading-relaxed text-[#5c5d53]">{topic.summary}</p>
-          </div>
-        </button>
+          </button>
 
-        <div className="flex shrink-0 flex-col items-end gap-2">
           <button
             type="button"
             onClick={onSelectForStudio}
-            className={`cursor-pointer rounded-[6px] px-3 py-1.5 text-xs font-medium transition-colors ${
+            className={`shrink-0 cursor-pointer rounded-[6px] px-3 py-1.5 text-xs font-medium transition-colors ${
               isSelectedForStudio
                 ? 'bg-[#303c32] text-[#fffdf6]'
                 : 'border border-[#d5cfc0] bg-[#f7f5ef] text-[#2f3930] hover:border-[#303c32]'
@@ -89,12 +89,17 @@ export function TopicAccordionItem({
           >
             {isSelectedForStudio ? 'Selected for Studio' : 'Select Topic'}
           </button>
-          <SourceRefList
-            refs={topic.source_refs}
-            sections={sections}
-            onInspectPage={onInspectPage}
-          />
         </div>
+
+        {topic.source_refs.length > 0 && (
+          <div className="mt-2.5 pl-6">
+            <SourceRefList
+              refs={topic.source_refs}
+              sections={sections}
+              onInspectPage={onInspectPage}
+            />
+          </div>
+        )}
       </div>
 
       {expanded && (
