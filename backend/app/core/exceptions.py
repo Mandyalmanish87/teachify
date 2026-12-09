@@ -292,6 +292,72 @@ class AIProviderError(AppError):
         )
 
 
+class AudioNotFoundError(AppError):
+    """Raised when a requested audio asset or job does not exist."""
+
+    def __init__(self, identifier: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="audio_not_found",
+            detail=f"Audio resource '{identifier}' was not found.",
+        )
+
+
+class InvalidAudioStorageKeyError(AppError):
+    """Raised when an audio storage path fails safety confinement checks."""
+
+    def __init__(self, detail: str = "Invalid audio storage path.") -> None:
+        super().__init__(
+            status_code=400,
+            code="invalid_audio_path",
+            detail=detail,
+        )
+
+
+class TTSUnavailableError(AppError):
+    """Raised when no configured TTS provider is available."""
+
+    def __init__(self, detail: str = "Text-to-speech synthesis is currently unavailable.") -> None:
+        super().__init__(
+            status_code=503,
+            code="tts_unavailable",
+            detail=detail,
+        )
+
+
+class TTSRateLimitError(AppError):
+    """Raised when the TTS provider enforces a temporary rate limit."""
+
+    def __init__(self, detail: str = "Text-to-speech provider rate limit reached. Please retry shortly.") -> None:
+        super().__init__(
+            status_code=429,
+            code="tts_rate_limited",
+            detail=detail,
+        )
+
+
+class TTSTimeoutError(AppError):
+    """Raised when text-to-speech synthesis exceeds the configured timeout."""
+
+    def __init__(self, detail: str = "Text-to-speech generation timed out. Please retry.") -> None:
+        super().__init__(
+            status_code=504,
+            code="tts_timeout",
+            detail=detail,
+        )
+
+
+class AudioGenerationError(AppError):
+    """Raised when speech synthesis or audio persistence fails."""
+
+    def __init__(self, detail: str = "Audio generation failed.", status_code: int = 502) -> None:
+        super().__init__(
+            status_code=status_code,
+            code="audio_generation_error",
+            detail=detail,
+        )
+
+
 async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
     """Serialize domain errors cleanly while keeping standard `detail` compatibility."""
     return JSONResponse(

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   BookOpen,
@@ -15,7 +15,24 @@ import {
   RotateCcw,
   Sparkles,
   Timer,
+  Volume2,
 } from 'lucide-react'
+import {
+  deleteLectureAudio,
+  fetchAudioCapabilities,
+  fetchAudioJobStatus,
+  fetchLectureAudioManifest,
+  generateSegmentAudio,
+  resolveAudioStreamUrl,
+  startLectureAudioGeneration,
+} from '../../api/audio'
+import type {
+  AudioCapabilitiesResponse,
+  AudioGenerationJobStatus,
+  AudioSegmentPart,
+  AudioVoicePreferences,
+  SegmentAudioMetadata,
+} from '../../types/audio'
 import type { Curriculum, CurriculumLesson } from '../../types/curriculum'
 import type { DocumentDetail } from '../../types/document'
 import type { DocumentKnowledgeResponse } from '../../types/knowledge'
@@ -29,7 +46,41 @@ import type {
 import type { LessonPlan } from '../../types/lesson'
 import type { CitationInspectionTarget } from '../../types/qa'
 import { RichMathText } from '../Math/RichMathText'
+import { LectureAudioBar } from './LectureAudioBar'
 import { LectureSegmentView } from './LectureSegmentView'
+
+const VOICE_PREFS_STORAGE_KEY = 'als_tts_voice_settings_v1'
+
+const DEFAULT_VOICE_PREFS: AudioVoicePreferences = {
+  voice: 'en-US-AriaNeural',
+  style: 'calm_teacher',
+  playbackRate: 1.0,
+  autoAdvanceOnAudioEnd: false,
+}
+
+function loadSavedVoicePrefs(): AudioVoicePreferences {
+  try {
+    const raw = window.localStorage.getItem(VOICE_PREFS_STORAGE_KEY)
+    if (!raw) return DEFAULT_VOICE_PREFS
+    const parsed = JSON.parse(raw) as Partial<AudioVoicePreferences>
+    return {
+      voice: typeof parsed.voice === 'string' && parsed.voice ? parsed.voice : DEFAULT_VOICE_PREFS.voice,
+      style:
+        parsed.style === 'calm_teacher' ||
+        parsed.style === 'clear_slow' ||
+        parsed.style === 'focused_review'
+          ? parsed.style
+          : DEFAULT_VOICE_PREFS.style,
+      playbackRate:
+        typeof parsed.playbackRate === 'number' && parsed.playbackRate >= 0.5 && parsed.playbackRate <= 2.0
+          ? parsed.playbackRate
+          : 1.0,
+      autoAdvanceOnAudioEnd: Boolean(parsed.autoAdvanceOnAudioEnd),
+    }
+  } catch {
+    return DEFAULT_VOICE_PREFS
+  }
+}
 
 interface TopicOption {
   key: string
@@ -120,6 +171,22 @@ export function LecturePlayer({
   const [countdownSeconds, setCountdownSeconds] = useState<number>(0)
   const [dismissedResumeForLectureId, setDismissedResumeForLectureId] = useState<string | null>(null)
   const [outlineOpenMobile, setOutlineOpenMobile] = useState<boolean>(true)
+
+  // Day 14 Voice Generation & Playback State
+  const audioRef = useRef<HTMLAudioElement | null>(null)
+  const [audioCapabilities, setAudioCapabilities] = useState<AudioCapabilitiesResponse | null>(null)
+  const [loadingAudioCaps, setLoadingAudioCaps] = useState<boolean>(true)
+  const [voicePrefs, setVoicePrefs] = useState<AudioVoicePreferences>(() => loadSavedVoicePrefs())
+  const [lectureAssets, setLectureAssets] = useState<SegmentAudioMetadata[]>([])
+  const [activeAudio, setActiveAudio] = useState<SegmentAudioMetadata | null>(null)
+  const [playingPart, setPlayingPart] = useState<AudioSegmentPart | null>(null)
+  const [audioIsPlaying, setAudioIsPlaying] = useState<boolean>(false)
+  const [audioMuted, setAudioMuted] = useState<boolean>(false)
+  const [audioTimeSeconds, setAudioTimeSeconds] = useState<number>(0)
+  const [audioDurationSeconds, setAudioDurationSeconds] = useState<number>(0)
+  const [generatingSegmentAudio, setGeneratingSegmentAudio] = useState<boolean>(false)
+  const [batchAudioJob, setBatchAudioJob] = useState<AudioGenerationJobStatus | null>(null)
+  const [audioError, setAudioError] = useState<string>('')
 
   const topicOptions: TopicOption[] = useMemo(() => {
     const opts: TopicOption[] = []
@@ -213,6 +280,183 @@ export function LecturePlayer({
     return flatSegments[0]
   }, [flatSegments, activeSegmentId])
 
+  const assetMap = useMemo(() => {
+    const map = new Map<string, SegmentAudioMetadata>()
+    for (const item of lectureAssets) {
+      map.set(`${item.segment_id}:${item.part}`, item)
+    }
+    return map
+  }, [lectureAssets])
+
+  const readyMainCount = useMemo(() => {
+    const ids = new Set<string>()
+    for (const item of lectureAssets) {
+      if (item.part === 'main') ids.add(item.segment_id)
+    }
+    return ids.size
+  }, [lectureAssets])
+
+  const stopAudioPlayback = useCallback(() => {
+    const el = audioRef.current
+    if (el) {
+      if (el.hasAttribute('src')) {
+        try {
+          el.pause()
+          el.currentTime = 0
+        } catch {
+          // Ignore seek/pause errors before metadata loaded or in test shims
+        }
+        el.removeAttribute('src')
+        try {
+          el.load()
+        } catch {
+          // Ignore load errors in test shims
+        }
+      }
+    }
+    setAudioIsPlaying(false)
+    setAudioTimeSeconds(0)
+    setAudioDurationSeconds(0)
+    setPlayingPart(null)
+  }, [])
+
+  const updateVoicePrefs = useCallback((patch: Partial<AudioVoicePreferences>) => {
+    setVoicePrefs((prev) => {
+      const next = { ...prev, ...patch }
+      try {
+        window.localStorage.setItem(VOICE_PREFS_STORAGE_KEY, JSON.stringify(next))
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next
+    })
+  }, [])
+
+  const refreshManifest = useCallback(async () => {
+    if (!activeLecture) {
+      setLectureAssets([])
+      setBatchAudioJob(null)
+      return
+    }
+    try {
+      const manifest = await fetchLectureAudioManifest(activeLecture.id, {
+        voice: voicePrefs.voice,
+        style: voicePrefs.style,
+        speaking_rate: 1.0,
+      })
+      setLectureAssets(Array.isArray(manifest?.assets) ? manifest.assets : [])
+      if (manifest?.latest_job) {
+        setBatchAudioJob(manifest.latest_job)
+      } else {
+        setBatchAudioJob(null)
+      }
+    } catch {
+      // Keep reading experience smooth even if audio manifest query fails
+    }
+  }, [activeLecture?.id, voicePrefs.voice, voicePrefs.style])
+
+  // Load TTS capabilities once cleanly
+  useEffect(() => {
+    let cancelled = false
+    setLoadingAudioCaps(true)
+    fetchAudioCapabilities()
+      .then((caps) => {
+        if (cancelled) return
+        setAudioCapabilities(caps)
+        if (caps.voices.length > 0) {
+          setVoicePrefs((prev) => {
+            const exists = caps.voices.some((v) => v.voice_id === prev.voice)
+            if (exists) return prev
+            return { ...prev, voice: caps.default_voice }
+          })
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAudioCapabilities({
+            provider: 'edge',
+            fallback_provider: null,
+            available: false,
+            supports_styles: true,
+            supports_speed: true,
+            supported_formats: ['mp3'],
+            default_voice: 'en-US-AriaNeural',
+            default_style: 'calm_teacher',
+            default_rate: 1.0,
+            max_text_chars: 4000,
+            voices: [],
+            status_message: 'Voice service endpoint could not be reached.',
+          })
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAudioCaps(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  // Stop any playing audio on component unmount
+  useEffect(() => {
+    return () => {
+      stopAudioPlayback()
+    }
+  }, [stopAudioPlayback])
+
+  // Fetch cached lecture audio manifest when active lecture or voice/style changes
+  useEffect(() => {
+    stopAudioPlayback()
+    setActiveAudio(null)
+    setAudioError('')
+    void refreshManifest()
+  }, [activeLecture?.id, voicePrefs.voice, voicePrefs.style, refreshManifest, stopAudioPlayback])
+
+  // Keep activeAudio synchronized cleanly with the selected segment (without autoplaying)
+  useEffect(() => {
+    if (!activeEntry) {
+      setActiveAudio(null)
+      return
+    }
+    const segMain = assetMap.get(`${activeEntry.segment.id}:main`) ?? null
+    setActiveAudio((prev) => {
+      if (prev && prev.segment_id === activeEntry.segment.id) {
+        const refreshed = assetMap.get(`${prev.segment_id}:${prev.part}`)
+        return refreshed ?? prev
+      }
+      return segMain
+    })
+  }, [activeEntry?.segment.id, assetMap])
+
+  // Poll batch lecture audio job when active
+  useEffect(() => {
+    if (!batchAudioJob || (batchAudioJob.status !== 'running' && batchAudioJob.status !== 'pending')) {
+      return
+    }
+    const timer = window.setInterval(() => {
+      void fetchAudioJobStatus(batchAudioJob.job_id)
+        .then((updated) => {
+          setBatchAudioJob(updated)
+          void refreshManifest()
+          if (updated.status !== 'running' && updated.status !== 'pending') {
+            window.clearInterval(timer)
+          }
+        })
+        .catch(() => {
+          window.clearInterval(timer)
+        })
+    }, 900)
+    return () => window.clearInterval(timer)
+  }, [batchAudioJob?.job_id, batchAudioJob?.status, refreshManifest])
+
+  // Apply live playbackRate and muted properties directly to single <audio> instance
+  useEffect(() => {
+    const el = audioRef.current
+    if (!el) return
+    el.playbackRate = voicePrefs.playbackRate
+    el.muted = audioMuted
+  }, [voicePrefs.playbackRate, audioMuted])
+
   useEffect(() => {
     if (!activeLecture) return
     const nextExpanded: Record<string, boolean> = {}
@@ -261,10 +505,13 @@ export function LecturePlayer({
   )
 
   const goToFlatIndex = useCallback(
-    (targetIdx: number) => {
+    (targetIdx: number, opts?: { preserveAudio?: boolean }) => {
       if (!activeLecture || flatSegments.length === 0) return
       const clamped = Math.max(0, Math.min(flatSegments.length - 1, targetIdx))
       const entry = flatSegments[clamped]
+      if (!opts?.preserveAudio) {
+        stopAudioPlayback()
+      }
       setDismissedResumeForLectureId(activeLecture.id)
       onNavigateSegment(entry.section.id, entry.segment.id)
       void onPersistProgress(activeLecture.id, {
@@ -272,8 +519,167 @@ export function LecturePlayer({
         current_segment_id: entry.segment.id,
       })
     },
-    [activeLecture, flatSegments, onNavigateSegment, onPersistProgress],
+    [activeLecture, flatSegments, onNavigateSegment, onPersistProgress, stopAudioPlayback],
   )
+
+  const playSegmentPartAudio = useCallback(
+    async (
+      targetLecture: Lecture,
+      targetSegment: LectureSegment,
+      part: AudioSegmentPart,
+    ) => {
+      const el = audioRef.current
+      if (!el) return
+
+      // Toggle pause/resume if clicking the exact same track already loaded
+      if (
+        activeAudio &&
+        activeAudio.segment_id === targetSegment.id &&
+        activeAudio.part === part &&
+        el.src
+      ) {
+        if (!el.paused) {
+          el.pause()
+          setAudioIsPlaying(false)
+          return
+        }
+        try {
+          el.playbackRate = voicePrefs.playbackRate
+          el.muted = audioMuted
+          await el.play()
+          setAudioIsPlaying(true)
+          setPlayingPart(part)
+          return
+        } catch {
+          // Fall through to reload src cleanly
+        }
+      }
+
+      setAudioError('')
+      el.pause()
+      setAudioIsPlaying(false)
+
+      let metadata = assetMap.get(`${targetSegment.id}:${part}`) ?? null
+      if (!metadata) {
+        setGeneratingSegmentAudio(true)
+        try {
+          metadata = await generateSegmentAudio(targetLecture.id, targetSegment.id, {
+            part,
+            voice: voicePrefs.voice,
+            style: voicePrefs.style,
+            speaking_rate: 1.0,
+          })
+          setLectureAssets((prev) => {
+            const filtered = prev.filter(
+              (a) => !(a.segment_id === metadata!.segment_id && a.part === metadata!.part),
+            )
+            return [metadata!, ...filtered]
+          })
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : 'Unable to generate segment audio.'
+          setAudioError(msg)
+          setGeneratingSegmentAudio(false)
+          return
+        }
+        setGeneratingSegmentAudio(false)
+      }
+
+      setActiveAudio(metadata)
+      setPlayingPart(part)
+      setAudioTimeSeconds(0)
+      setAudioDurationSeconds(metadata.duration_seconds)
+
+      const streamUrl = resolveAudioStreamUrl(metadata.audio_url)
+      el.src = streamUrl
+      el.playbackRate = voicePrefs.playbackRate
+      el.muted = audioMuted
+      el.load()
+      try {
+        await el.play()
+        setAudioIsPlaying(true)
+      } catch (err) {
+        setAudioIsPlaying(false)
+        setAudioError(
+          err instanceof Error
+            ? `Audio ready, press Play to start narration (${err.message}).`
+            : 'Audio ready, press Play to start narration.',
+        )
+      }
+    },
+    [activeAudio, assetMap, audioMuted, voicePrefs.playbackRate, voicePrefs.style, voicePrefs.voice],
+  )
+
+  const handlePlayOrPauseActiveSegment = useCallback(() => {
+    if (!activeLecture || !activeEntry) return
+    const targetPart: AudioSegmentPart =
+      activeAudio && activeAudio.segment_id === activeEntry.segment.id
+        ? activeAudio.part
+        : 'main'
+    void playSegmentPartAudio(activeLecture, activeEntry.segment, targetPart)
+  }, [activeAudio, activeEntry, activeLecture, playSegmentPartAudio])
+
+  const handleAudioEnded = useCallback(() => {
+    setAudioIsPlaying(false)
+    if (!activeLecture || !activeEntry) return
+    if (playingPart === 'main') {
+      void onPersistProgress(activeLecture.id, {
+        completed_segment_id: activeEntry.segment.id,
+        mark_segment_complete: true,
+      })
+    }
+    const canContinue =
+      voicePrefs.autoAdvanceOnAudioEnd &&
+      playingPart === 'main' &&
+      activeEntry.flatIndex + 1 < flatSegments.length
+    if (canContinue) {
+      const nextEntry = flatSegments[activeEntry.flatIndex + 1]
+      goToFlatIndex(activeEntry.flatIndex + 1, { preserveAudio: true })
+      void playSegmentPartAudio(activeLecture, nextEntry.segment, 'main')
+    } else {
+      setPlayingPart(null)
+    }
+  }, [
+    activeEntry,
+    activeLecture,
+    flatSegments,
+    goToFlatIndex,
+    onPersistProgress,
+    playSegmentPartAudio,
+    playingPart,
+    voicePrefs.autoAdvanceOnAudioEnd,
+  ])
+
+  const handleGenerateFullLectureAudio = useCallback(async () => {
+    if (!activeLecture) return
+    setAudioError('')
+    try {
+      const job = await startLectureAudioGeneration(activeLecture.id, {
+        voice: voicePrefs.voice,
+        style: voicePrefs.style,
+        speaking_rate: 1.0,
+      })
+      setBatchAudioJob(job)
+      await refreshManifest()
+    } catch (err) {
+      setAudioError(
+        err instanceof Error ? err.message : 'Unable to start lecture audio synthesis.',
+      )
+    }
+  }, [activeLecture, refreshManifest, voicePrefs.style, voicePrefs.voice])
+
+  const handleClearLectureAudio = useCallback(async () => {
+    if (!activeLecture) return
+    stopAudioPlayback()
+    setActiveAudio(null)
+    setAudioError('')
+    try {
+      await deleteLectureAudio(activeLecture.id)
+      setLectureAssets([])
+      setBatchAudioJob(null)
+    } catch (err) {
+      setAudioError(err instanceof Error ? err.message : 'Unable to delete cached audio.')
+    }
+  }, [activeLecture, stopAudioPlayback])
 
   // Optional, non-coercive self-paced timed progression (no audio claims)
   useEffect(() => {
@@ -691,7 +1097,67 @@ export function LecturePlayer({
 
             {/* Playback & Navigation Controls Bar */}
             {activeEntry && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#ece7dc] pt-3">
+              <div className="space-y-3 border-t border-[#ece7dc] pt-3">
+                {/* Single controlled audio element for segment narration */}
+                <audio
+                  ref={audioRef}
+                  preload="none"
+                  onTimeUpdate={(e) => setAudioTimeSeconds(e.currentTarget.currentTime)}
+                  onLoadedMetadata={(e) => {
+                    if (Number.isFinite(e.currentTarget.duration)) {
+                      setAudioDurationSeconds(e.currentTarget.duration)
+                    }
+                  }}
+                  onPlay={() => setAudioIsPlaying(true)}
+                  onPause={() => setAudioIsPlaying(false)}
+                  onEnded={handleAudioEnded}
+                  onError={() => {
+                    setAudioIsPlaying(false)
+                    setAudioError('Unable to stream audio for this segment. Try regenerating narration.')
+                  }}
+                />
+
+                <LectureAudioBar
+                  capabilities={audioCapabilities}
+                  loadingCapabilities={loadingAudioCaps}
+                  activeSegmentHeading={activeEntry.segment.heading}
+                  activeSegmentIsCheckpoint={activeEntry.segment.segment_type === 'checkpoint'}
+                  activeAudio={activeAudio}
+                  activePartLabel={
+                    activeAudio
+                      ? activeAudio.part === 'explanation'
+                        ? `${activeEntry.segment.heading} · Checkpoint Explanation`
+                        : activeEntry.segment.heading
+                      : null
+                  }
+                  isPlaying={audioIsPlaying}
+                  isMuted={audioMuted}
+                  generatingSegmentAudio={generatingSegmentAudio}
+                  batchJob={batchAudioJob}
+                  totalSegments={flatSegments.length}
+                  readyMainCount={readyMainCount}
+                  currentTimeSeconds={audioTimeSeconds}
+                  durationSeconds={audioDurationSeconds}
+                  audioError={audioError}
+                  voicePrefs={voicePrefs}
+                  onPlayOrPauseSegment={handlePlayOrPauseActiveSegment}
+                  onStopAudio={stopAudioPlayback}
+                  onToggleMute={() => setAudioMuted((prev) => !prev)}
+                  onSeek={(sec) => {
+                    const el = audioRef.current
+                    if (el && Number.isFinite(sec)) {
+                      el.currentTime = sec
+                      setAudioTimeSeconds(sec)
+                    }
+                  }}
+                  onChangePlaybackRate={(rate) => updateVoicePrefs({ playbackRate: rate })}
+                  onUpdateVoicePrefs={updateVoicePrefs}
+                  onGenerateFullLectureAudio={() => void handleGenerateFullLectureAudio()}
+                  onClearLectureAudio={() => void handleClearLectureAudio()}
+                  onDismissError={() => setAudioError('')}
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -764,6 +1230,7 @@ export function LecturePlayer({
                   <span>
                     Step {activeEntry.flatIndex + 1} of {flatSegments.length}
                   </span>
+                </div>
                 </div>
               </div>
             )}
@@ -868,6 +1335,14 @@ export function LecturePlayer({
                                     <span className="min-w-0 flex-1 leading-snug">
                                       {seg.heading}
                                     </span>
+                                    {assetMap.has(`${seg.id}:main`) && (
+                                      <Volume2
+                                        aria-label="Audio ready"
+                                        className={`mt-0.5 h-3 w-3 shrink-0 ${
+                                          isCurrent ? 'text-[#f2a679]' : 'text-[#355c37]'
+                                        }`}
+                                      />
+                                    )}
                                   </button>
                                 </li>
                               )
@@ -895,6 +1370,34 @@ export function LecturePlayer({
                       : undefined
                   }
                   onAskTutorAboutSegment={onAskTutorAboutSegment}
+                  hasAudioReady={assetMap.has(`${activeEntry.segment.id}:main`)}
+                  audioAvailable={audioCapabilities ? audioCapabilities.available : true}
+                  playingAudioPart={
+                    audioIsPlaying && activeAudio?.segment_id === activeEntry.segment.id
+                      ? playingPart
+                      : null
+                  }
+                  generatingAudio={generatingSegmentAudio}
+                  onPlayCheckpointQuestion={
+                    activeEntry.segment.segment_type === 'checkpoint'
+                      ? () =>
+                          void playSegmentPartAudio(
+                            activeLecture,
+                            activeEntry.segment,
+                            'main',
+                          )
+                      : undefined
+                  }
+                  onPlayCheckpointExplanation={
+                    activeEntry.segment.segment_type === 'checkpoint'
+                      ? () =>
+                          void playSegmentPartAudio(
+                            activeLecture,
+                            activeEntry.segment,
+                            'explanation',
+                          )
+                      : undefined
+                  }
                 />
 
                 {/* Key Takeaways & Follow-Up Questions Footer */}

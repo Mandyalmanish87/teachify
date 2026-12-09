@@ -37,6 +37,16 @@ class Settings(BaseSettings):
     ai_max_output_tokens: int = Field(default=8192, ge=512, le=65536)
     lesson_context_max_chars: int = Field(default=24000, ge=1500, le=200000)
     lesson_context_max_pages: int = Field(default=12, ge=1, le=100)
+    tts_provider: str = Field(default="edge", min_length=1, max_length=64)
+    tts_fallback_provider: str = Field(default="windows_sapi", max_length=64)
+    tts_default_voice: str = Field(default="en-US-AriaNeural", min_length=1, max_length=120)
+    tts_default_style: str = Field(default="calm_teacher", min_length=1, max_length=40)
+    tts_default_rate: float = Field(default=1.0, ge=0.5, le=2.0)
+    tts_audio_format: str = Field(default="mp3", min_length=2, max_length=16)
+    tts_timeout_seconds: int = Field(default=30, ge=5, le=180)
+    tts_max_retries: int = Field(default=2, ge=0, le=5)
+    tts_max_text_chars: int = Field(default=4000, ge=200, le=15000)
+    tts_lecture_max_segments_per_job: int = Field(default=60, ge=1, le=200)
 
     def resolve_storage_dir(self) -> Path:
         path = self.storage_dir
@@ -44,6 +54,9 @@ class Settings(BaseSettings):
 
     def resolve_uploads_dir(self) -> Path:
         return self.resolve_storage_dir() / "uploads"
+
+    def resolve_audio_dir(self) -> Path:
+        return self.resolve_storage_dir() / "audio"
 
     def resolve_database_path(self) -> Path:
         path = self.database_path

@@ -3,6 +3,7 @@
 from fastapi import Request
 
 from app.core.config import Settings
+from app.db.audio_repository import AudioRepository
 from app.db.conversation_repository import ConversationRepository
 from app.db.curriculum_repository import CurriculumRepository
 from app.db.document_repository import DocumentRepository
@@ -11,6 +12,7 @@ from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lecture_repository import LectureRepository
 from app.db.lesson_repository import LessonRepository
 from app.db.whiteboard_repository import WhiteboardRepository
+from app.services.audio_service import AudioService
 from app.services.conversation_service import ConversationTutorService
 from app.services.curriculum_planner import CurriculumPlannerService
 from app.services.document_service import DocumentService
@@ -110,3 +112,13 @@ def get_lecture_repository(request: Request) -> LectureRepository:
 def get_lecture_generator_service(request: Request) -> LectureGeneratorService:
     """Return the Day 13 AI lecture generation & playback progress service."""
     return request.app.state.lecture_generator_service
+
+
+def get_audio_repository(request: Request) -> AudioRepository:
+    """Return the Day 14 audio asset & batch job SQLite repository."""
+    return request.app.state.audio_repository
+
+
+def get_audio_service(request: Request) -> AudioService:
+    """Return the Day 14 speech synthesis & audio streaming service."""
+    return request.app.state.audio_service

@@ -1,5 +1,14 @@
 import { useEffect, useState } from 'react'
-import { BookOpenText, CheckCircle2, HelpCircle, Lightbulb } from 'lucide-react'
+import {
+  BookOpenText,
+  CheckCircle2,
+  HelpCircle,
+  Lightbulb,
+  Loader2,
+  Pause,
+  Volume2,
+} from 'lucide-react'
+import type { AudioSegmentPart } from '../../types/audio'
 import type { DocumentSection } from '../../types/document'
 import type { LectureCheckpointData } from '../../types/lecture'
 import type { CitationInspectionTarget } from '../../types/qa'
@@ -9,6 +18,11 @@ interface LectureCheckpointCardProps {
   checkpoint: LectureCheckpointData
   sections: DocumentSection[]
   onInspectPage: (pageNumber: number, target?: CitationInspectionTarget) => void
+  audioAvailable?: boolean
+  playingAudioPart?: AudioSegmentPart | null
+  generatingAudio?: boolean
+  onPlayQuestionAudio?: () => void
+  onPlayExplanationAudio?: () => void
 }
 
 function promptTypeLabel(t: LectureCheckpointData['prompt_type']): string {
@@ -30,6 +44,11 @@ export function LectureCheckpointCard({
   checkpoint,
   sections,
   onInspectPage,
+  audioAvailable = true,
+  playingAudioPart = null,
+  generatingAudio = false,
+  onPlayQuestionAudio,
+  onPlayExplanationAudio,
 }: LectureCheckpointCardProps) {
   const [selectedChoice, setSelectedChoice] = useState<string | null>(null)
   const [studentDraft, setStudentDraft] = useState('')
@@ -55,12 +74,33 @@ export function LectureCheckpointCard({
           <HelpCircle className="h-3 w-3 text-[#f2a679]" />
           {promptTypeLabel(checkpoint.prompt_type)}
         </span>
-        {revealed && (
-          <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#355c37]">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            Reasoning Revealed
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onPlayQuestionAudio && audioAvailable && (
+            <button
+              type="button"
+              disabled={generatingAudio}
+              onClick={onPlayQuestionAudio}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#d6cfc0] bg-white px-2.5 py-0.5 font-mono text-[10px] text-[#2d3b31] hover:border-[#b85d38] disabled:opacity-55"
+            >
+              {generatingAudio ? (
+                <Loader2 className="h-3 w-3 animate-spin text-[#b85d38]" />
+              ) : playingAudioPart === 'main' ? (
+                <Pause className="h-3 w-3 text-[#b85d38]" />
+              ) : (
+                <Volume2 className="h-3 w-3 text-[#b85d38]" />
+              )}
+              <span>
+                {playingAudioPart === 'main' ? 'Pause Question' : 'Listen to Question'}
+              </span>
+            </button>
+          )}
+          {revealed && (
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#355c37]">
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              Reasoning Revealed
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="text-sm leading-relaxed font-medium text-[#1f241d]">
@@ -136,13 +176,36 @@ export function LectureCheckpointCard({
 
       {revealed && (
         <div className="space-y-2 rounded-xl border border-[#c9dac7] bg-[#eef5ed] p-3.5 text-xs text-[#1f241d]">
-          <div>
-            <span className="font-mono text-[10px] font-semibold tracking-[0.06em] text-[#2e5231] uppercase">
-              Expected Answer & Key Reasoning
-            </span>
-            <p className="mt-1 mb-0 leading-relaxed font-medium">
-              <RichMathText text={checkpoint.expected_answer} />
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <span className="font-mono text-[10px] font-semibold tracking-[0.06em] text-[#2e5231] uppercase">
+                Expected Answer & Key Reasoning
+              </span>
+              <p className="mt-1 mb-0 leading-relaxed font-medium">
+                <RichMathText text={checkpoint.expected_answer} />
+              </p>
+            </div>
+            {onPlayExplanationAudio && audioAvailable && (
+              <button
+                type="button"
+                disabled={generatingAudio}
+                onClick={onPlayExplanationAudio}
+                className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#b9ceb6] bg-white px-2.5 py-1 font-mono text-[10px] text-[#2e5231] hover:border-[#2d3b31] disabled:opacity-55"
+              >
+                {generatingAudio ? (
+                  <Loader2 className="h-3 w-3 animate-spin text-[#355c37]" />
+                ) : playingAudioPart === 'explanation' ? (
+                  <Pause className="h-3 w-3 text-[#b85d38]" />
+                ) : (
+                  <Volume2 className="h-3 w-3 text-[#355c37]" />
+                )}
+                <span>
+                  {playingAudioPart === 'explanation'
+                    ? 'Pause Explanation'
+                    : 'Listen to Explanation'}
+                </span>
+              </button>
+            )}
           </div>
           <div className="border-t border-[#d8e5d6] pt-2 leading-relaxed text-[#354434]">
             <RichMathText text={checkpoint.explanation} />

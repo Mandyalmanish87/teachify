@@ -5,9 +5,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import ai, conversations, curricula, documents, health, knowledge, lectures, lessons, whiteboard
+from app.api.routes import ai, audio, conversations, curricula, documents, health, knowledge, lectures, lessons, whiteboard
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, app_error_handler
+from app.db.audio_repository import AudioRepository
 from app.db.conversation_repository import ConversationRepository
 from app.db.curriculum_repository import CurriculumRepository
 from app.db.database import init_db
@@ -19,6 +20,9 @@ from app.db.lesson_repository import LessonRepository
 from app.db.whiteboard_repository import WhiteboardRepository
 from app.providers.base import AIProvider
 from app.providers.registry import create_ai_provider
+from app.providers.tts_base import TTSProvider
+from app.providers.tts_registry import create_fallback_tts_provider, create_tts_provider
+from app.services.audio_service import AudioService
 from app.services.conversation_service import ConversationTutorService
 from app.services.curriculum_planner import CurriculumPlannerService
 from app.services.document_context import DocumentContextBuilder
@@ -33,6 +37,7 @@ from app.services.whiteboard_service import WhiteboardService
 def create_app(
     settings: Settings | None = None,
     ai_provider: AIProvider | None = None,
+    tts_provider: TTSProvider | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     resolved_settings = settings or get_settings()
@@ -41,6 +46,8 @@ def create_app(
     async def lifespan(application: FastAPI):
         storage_dir = resolved_settings.resolve_storage_dir()
         storage_dir.mkdir(parents=True, exist_ok=True)
+        audio_dir = resolved_settings.resolve_audio_dir()
+        audio_dir.mkdir(parents=True, exist_ok=True)
         db_path = resolved_settings.resolve_database_path()
         init_db(db_path)
 
@@ -114,6 +121,18 @@ def create_app(
             whiteboard_repository=whiteboard_repo,
             lesson_repository=lesson_repository,
         )
+        audio_repo = AudioRepository(db_path=db_path, audio_root=audio_dir)
+        resolved_tts_provider = tts_provider or create_tts_provider(resolved_settings)
+        fallback_tts_provider = (
+            None if tts_provider is not None else create_fallback_tts_provider(resolved_settings)
+        )
+        audio_service = AudioService(
+            settings=resolved_settings,
+            tts_provider=resolved_tts_provider,
+            fallback_tts_provider=fallback_tts_provider,
+            lecture_repository=lecture_repo,
+            audio_repository=audio_repo,
+        )
 
         application.state.settings = resolved_settings
         application.state.document_repository = doc_repository
@@ -132,7 +151,12 @@ def create_app(
         application.state.whiteboard_service = whiteboard_service
         application.state.lecture_repository = lecture_repo
         application.state.lecture_generator_service = lecture_generator
-        yield
+        application.state.audio_repository = audio_repo
+        application.state.audio_service = audio_service
+        try:
+            yield
+        finally:
+            await audio_service.shutdown()
 
     application = FastAPI(
         title=f"{resolved_settings.app_name} API",
@@ -159,6 +183,7 @@ def create_app(
     application.include_router(lessons.router, prefix="/api")
     application.include_router(whiteboard.router, prefix="/api")
     application.include_router(lectures.router, prefix="/api")
+    application.include_router(audio.router, prefix="/api")
     return application
 
 

@@ -12,7 +12,9 @@ import {
   MessageSquarePlus,
   Sigma,
   Sparkles,
+  Volume2,
 } from 'lucide-react'
+import type { AudioSegmentPart } from '../../types/audio'
 import type { DocumentSection } from '../../types/document'
 import type {
   LectureGroundingStatus,
@@ -34,6 +36,12 @@ interface LectureSegmentViewProps {
   onInspectPage: (pageNumber: number, target?: CitationInspectionTarget) => void
   onOpenVisualInWhiteboard?: (visualId: string) => void
   onAskTutorAboutSegment: (prompt: string) => void
+  hasAudioReady?: boolean
+  audioAvailable?: boolean
+  playingAudioPart?: AudioSegmentPart | null
+  generatingAudio?: boolean
+  onPlayCheckpointQuestion?: () => void
+  onPlayCheckpointExplanation?: () => void
 }
 
 function segmentTypeLabel(t: LectureSegmentType): string {
@@ -74,6 +82,12 @@ export function LectureSegmentView({
   onInspectPage,
   onOpenVisualInWhiteboard,
   onAskTutorAboutSegment,
+  hasAudioReady = false,
+  audioAvailable = true,
+  playingAudioPart = null,
+  generatingAudio = false,
+  onPlayCheckpointQuestion,
+  onPlayCheckpointExplanation,
 }: LectureSegmentViewProps) {
   const [showEvidencePassages, setShowEvidencePassages] = useState(false)
   const gBadge = groundingBadge(segment.grounding_status)
@@ -102,6 +116,12 @@ export function LectureSegmentView({
               <Clock className="h-3 w-3" />
               {durationLabel}
             </span>
+            {hasAudioReady && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#cedcc9] bg-[#eef5ed] px-2 py-0.5 font-mono text-[10px] text-[#2e5231]">
+                <Volume2 className="h-3 w-3" />
+                Audio Ready
+              </span>
+            )}
           </div>
 
           <p className="m-0 font-mono text-[10px] tracking-[0.08em] text-[#7a7e72] uppercase">
@@ -415,6 +435,11 @@ export function LectureSegmentView({
           checkpoint={segment.checkpoint}
           sections={sections}
           onInspectPage={onInspectPage}
+          audioAvailable={audioAvailable}
+          playingAudioPart={playingAudioPart}
+          generatingAudio={generatingAudio}
+          onPlayQuestionAudio={onPlayCheckpointQuestion}
+          onPlayExplanationAudio={onPlayCheckpointExplanation}
         />
       )}
 

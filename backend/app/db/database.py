@@ -548,6 +548,56 @@ CREATE INDEX IF NOT EXISTS idx_lecture_sections_order
 
 CREATE INDEX IF NOT EXISTS idx_lecture_segments_order
     ON lecture_segments(section_id, order_index ASC);
+
+CREATE TABLE IF NOT EXISTS audio_assets (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    lecture_id TEXT NOT NULL REFERENCES lectures(id) ON DELETE CASCADE,
+    section_id TEXT NOT NULL REFERENCES lecture_sections(id) ON DELETE CASCADE,
+    segment_id TEXT NOT NULL REFERENCES lecture_segments(id) ON DELETE CASCADE,
+    part TEXT NOT NULL DEFAULT 'main',
+    provider TEXT NOT NULL,
+    voice TEXT NOT NULL,
+    style TEXT NOT NULL,
+    speaking_rate REAL NOT NULL DEFAULT 1.0,
+    audio_format TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    storage_key TEXT NOT NULL,
+    byte_size INTEGER NOT NULL,
+    duration_seconds REAL NOT NULL,
+    narration_text TEXT NOT NULL,
+    narration_hash TEXT NOT NULL,
+    voice_config_hash TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'completed',
+    error_message TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(segment_id, part, voice_config_hash)
+);
+
+CREATE TABLE IF NOT EXISTS audio_generation_jobs (
+    id TEXT PRIMARY KEY,
+    lecture_id TEXT NOT NULL REFERENCES lectures(id) ON DELETE CASCADE,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    voice TEXT NOT NULL,
+    style TEXT NOT NULL,
+    speaking_rate REAL NOT NULL DEFAULT 1.0,
+    total_segments INTEGER NOT NULL,
+    completed_segments INTEGER NOT NULL DEFAULT 0,
+    failed_segments INTEGER NOT NULL DEFAULT 0,
+    current_segment_id TEXT,
+    error_message TEXT,
+    results_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_audio_assets_lecture
+    ON audio_assets(lecture_id, segment_id, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_audio_jobs_lecture
+    ON audio_generation_jobs(lecture_id, updated_at DESC);
 """
 
 
