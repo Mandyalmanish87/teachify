@@ -162,7 +162,7 @@ export function TeachingWhiteboard({
       }`}
     >
       {/* Whiteboard studio top rule */}
-      <div className="flex flex-col gap-3 border-b border-[#e7e1d4] bg-[#f8f5ec] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-[#e7e1d4] bg-[#f8f5ec] px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-3.5">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tracking-[0.12em] text-[#7a7e72] uppercase">
             <span className="text-[#b85d38]">
@@ -260,7 +260,7 @@ export function TeachingWhiteboard({
       </div>
 
       {/* Step progress bar + interactive annotation toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ece7dc] bg-[#fcfbf7] px-5 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#ece7dc] bg-[#fcfbf7] px-3.5 py-2 sm:px-5">
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           {frames.map((fr, idx) => {
             const active = idx === clampedIndex
@@ -271,7 +271,7 @@ export function TeachingWhiteboard({
                 type="button"
                 aria-label={`Jump to Step ${idx + 1}: ${fr.title}`}
                 onClick={() => onSelectStep(idx)}
-                className={`inline-flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-md px-1.5 font-mono text-[10px] transition-colors ${
+                className={`inline-flex h-7 min-w-7 cursor-pointer items-center justify-center rounded-md px-1.5 font-mono text-[10px] transition-colors ${
                   active
                     ? 'bg-[#b85d38] font-semibold text-white'
                     : completed

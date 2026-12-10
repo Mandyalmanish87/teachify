@@ -176,7 +176,7 @@ export function SavedLessonsTab({
                 </p>
               </div>
 
-              <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#ede8dc] pt-3">
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#ede8dc] pt-3">
                 <span className="font-mono text-[10.5px] text-[#787c70]">
                   Saved {formatShortDate(item.saved_at)}
                 </span>
@@ -189,7 +189,7 @@ export function SavedLessonsTab({
                       curriculumId: item.curriculum_id,
                     })
                   }
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#2d3b31] px-3 py-1.5 text-xs font-medium text-[#fcfbf7] hover:bg-[#212b24]"
+                  className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#2d3b31] px-3 py-1.5 text-xs font-medium text-[#fcfbf7] hover:bg-[#212b24]"
                 >
                   <span>Open Lesson</span>
                   <ArrowRight className="h-3.5 w-3.5" />
@@ -483,7 +483,7 @@ export function LessonHistoryTab({
               <button
                 type="button"
                 onClick={() => onResumeLesson(item)}
-                className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-[#2d3b31] px-3.5 py-2 text-xs font-medium text-[#fcfbf7] hover:bg-[#212b24]"
+                className="inline-flex min-h-[36px] w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#2d3b31] px-3.5 py-2 text-xs font-medium text-[#fcfbf7] hover:bg-[#212b24] sm:w-auto"
               >
                 <span>Resume</span>
                 <ArrowRight className="h-3.5 w-3.5" />

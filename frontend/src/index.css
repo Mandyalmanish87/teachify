@@ -95,3 +95,49 @@
   font-size: 0.96em;
   color: #1f241d;
 }
+
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  :is(button, a, input, select, textarea, summary, [tabindex], [role='tab'], [role='button']):focus-visible {
+    outline: 2px solid #b85d38;
+    outline-offset: 2px;
+  }
+}
+
+.als-math-display,
+.katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+.als-scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: #d6cfc0 transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .animate-pulse,
+  .animate-spin {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+  }
+}

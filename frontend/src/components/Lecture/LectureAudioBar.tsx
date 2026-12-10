@@ -136,7 +136,7 @@ export function LectureAudioBar({
         <div
           role="group"
           aria-label="Classroom playback mode"
-          className="inline-flex items-center rounded-xl border border-[#ded8ca] bg-white p-0.5"
+          className="inline-flex flex-wrap items-center rounded-xl border border-[#ded8ca] bg-white p-0.5"
         >
           <button
             type="button"
@@ -190,7 +190,7 @@ export function LectureAudioBar({
             type="button"
             disabled={generatingSegmentAudio || !providerAvailable}
             onClick={onPlayOrPauseSegment}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#b85d38] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#9c4c2b] disabled:cursor-not-allowed disabled:opacity-55"
+            className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#b85d38] px-3.5 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#9c4c2b] disabled:cursor-not-allowed disabled:opacity-55"
           >
             {generatingSegmentAudio ? (
               <>

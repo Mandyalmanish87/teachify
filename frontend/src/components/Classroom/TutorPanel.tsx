@@ -1237,9 +1237,9 @@ export function TutorPanel({
                   <span className="block font-mono text-[9px] text-[#436b4f] uppercase">
                     You · {modeLabel(msg.teaching_mode)}
                   </span>
-                  <p className="mt-0.5 mb-0 whitespace-pre-wrap leading-relaxed">
-                    {msg.content}
-                  </p>
+                  <div className="mt-0.5 mb-0 whitespace-pre-wrap leading-relaxed">
+                    <RichMathText text={msg.content} />
+                  </div>
                 </div>
               ) : (
                 <div key={msg.id} className="mr-2">

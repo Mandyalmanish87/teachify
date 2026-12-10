@@ -59,8 +59,24 @@ export function LessonNotesPanel({
 
   const debounceRef = useRef<number | null>(null)
   const activeNoteRef = useRef<LessonNoteRecord | null>(null)
+  const searchInputRef = useRef<HTMLInputElement | null>(null)
   const onNotesChangedRef = useRef(onNotesChanged)
   onNotesChangedRef.current = onNotesChanged
+
+  useEffect(() => {
+    searchInputRef.current?.focus()
+  }, [])
+
+  useEffect(() => {
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !creating && saveState !== 'saving') {
+        event.preventDefault()
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [creating, onClose, saveState])
 
   const loadNotes = useCallback(async () => {
     setLoading(true)
@@ -199,9 +215,14 @@ export function LessonNotesPanel({
       role="dialog"
       aria-modal="true"
       aria-labelledby="lesson-notes-heading"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !creating && saveState !== 'saving') {
+          onClose()
+        }
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#1f241d]/35 p-3 sm:p-6"
     >
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#ded8ca] bg-[#fcfbf7] shadow-2xl">
+      <div className="flex max-h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#ded8ca] bg-[#fcfbf7] shadow-2xl">
         {/* Top Modal Bar */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e5dfd2] bg-[#f6f4ee] px-4 py-3 sm:px-5">
           <div className="min-w-0">
@@ -221,7 +242,7 @@ export function LessonNotesPanel({
               type="button"
               disabled={creating}
               onClick={() => void handleCreateNote()}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#2d3b31] px-3 py-1.5 text-xs font-medium text-[#fcfbf7] hover:bg-[#212b24] disabled:opacity-55"
+              className="inline-flex min-h-[36px] cursor-pointer items-center gap-1.5 rounded-xl bg-[#2d3b31] px-3 py-1.5 text-xs font-medium text-[#fcfbf7] hover:bg-[#212b24] disabled:opacity-55"
             >
               {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
               <span>New Note</span>
@@ -230,7 +251,7 @@ export function LessonNotesPanel({
               type="button"
               aria-label="Close lesson notes"
               onClick={onClose}
-              className="inline-flex cursor-pointer items-center justify-center rounded-xl border border-[#ded8ca] bg-white p-1.5 text-[#3c4036] hover:border-[#2d3b31]"
+              className="inline-flex min-h-[36px] min-w-[36px] cursor-pointer items-center justify-center rounded-xl border border-[#ded8ca] bg-white p-1.5 text-[#3c4036] hover:border-[#2d3b31]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -250,10 +271,11 @@ export function LessonNotesPanel({
         {/* Responsive Two-Column Workspace (Stacks cleanly on Mobile 390px) */}
         <div className="grid min-h-0 flex-1 grid-cols-1 overflow-hidden md:grid-cols-[260px_minmax(0,1fr)]">
           {/* Note List Sidebar */}
-          <aside className="flex max-h-56 flex-col border-b border-[#e5dfd2] bg-[#f8f6f0] p-3 md:max-h-none md:border-r md:border-b-0">
+          <aside className="als-scroll-thin flex max-h-44 flex-col border-b border-[#e5dfd2] bg-[#f8f6f0] p-3 md:max-h-none md:border-r md:border-b-0">
             <div className="relative mb-2.5">
               <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-[#8d9084]" />
               <input
+                ref={searchInputRef}
                 type="search"
                 aria-label="Search notes in this lesson"
                 value={search}
