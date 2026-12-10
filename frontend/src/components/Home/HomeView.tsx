@@ -1,20 +1,26 @@
 import {
   AlertCircle,
   ArrowRight,
+  Bookmark,
   BookOpen,
+  Clock,
   FileText,
+  History,
   Presentation,
   RefreshCw,
 } from 'lucide-react'
 import type { ComposerMode, DocumentWithLessonCount } from '../../types/dashboard'
 import type { DocumentDetail } from '../../types/document'
 import type { LessonSummary } from '../../types/lesson'
+import type { LessonHistoryRecord, SavedLessonRecord } from '../../types/studyRecords'
 import { formatBytes, formatShortDate } from '../../utils/format'
 import { QuestionComposer } from './QuestionComposer'
 
 interface HomeViewProps {
   documents: DocumentWithLessonCount[]
   allLessons: LessonSummary[]
+  savedLessons?: SavedLessonRecord[]
+  lessonHistory?: LessonHistoryRecord[]
   selectedDocId: string
   loading: boolean
   error: string
@@ -32,14 +38,16 @@ interface HomeViewProps {
   }) => void
   onUploadPdf: (file: File) => Promise<DocumentDetail | null>
   onDismissUploadSuccess: () => void
-  onOpenLessonInClassroom: (documentId: string, lessonId: string) => void
+  onOpenLessonInClassroom: (documentId: string, lessonId: string, subTab?: string) => void
   onOpenDocumentInClassroom: (documentId: string) => void
-  onOpenLibrary: () => void
+  onOpenLibrary: (tab?: 'documents' | 'saved' | 'notes' | 'history') => void
 }
 
 export function HomeView({
   documents,
   allLessons,
+  savedLessons = [],
+  lessonHistory = [],
   selectedDocId,
   loading,
   error,
@@ -114,6 +122,78 @@ export function HomeView({
       )}
 
       <section className="mx-auto max-w-[1120px] space-y-10 border-t border-[#e5dfd2] pt-10">
+        {(lessonHistory.length > 0 || savedLessons.length > 0) && (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-2">
+              <div>
+                <p className="m-0 font-mono text-[10px] tracking-[0.14em] text-[#7a7e72] uppercase">
+                  RECENT ACTIVITY & BOOKMARKS
+                </p>
+                <h2 className="mt-1 mb-0 font-serif text-2xl font-medium text-[#1f241d]">
+                  Recently viewed
+                </h2>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {savedLessons.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenLibrary('saved')}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#dfd9cc] bg-[#fcfbf7] px-3.5 py-1.5 font-mono text-[11px] text-[#4d5247] hover:border-[#2d3b31]/40 hover:text-[#1f241d]"
+                  >
+                    <Bookmark className="h-3 w-3 text-[#b85d38]" />
+                    <span>Saved Lessons ({savedLessons.length})</span>
+                  </button>
+                )}
+                {lessonHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenLibrary('history')}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#dfd9cc] bg-[#fcfbf7] px-3.5 py-1.5 font-mono text-[11px] text-[#4d5247] hover:border-[#2d3b31]/40 hover:text-[#1f241d]"
+                  >
+                    <History className="h-3 w-3 text-[#355c37]" />
+                    <span>View History ({lessonHistory.length})</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {lessonHistory.length > 0 && (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {lessonHistory.slice(0, 3).map((item) => (
+                  <article
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-[#e3ddd0] bg-[#fcfbf7] px-4 py-3.5 transition-colors hover:border-[#c8bfad]"
+                  >
+                    <div className="min-w-0">
+                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[#787c70]">
+                        <Clock className="h-3 w-3" />
+                        {formatShortDate(item.last_accessed_at)} · {item.open_count}{' '}
+                        {item.open_count === 1 ? 'visit' : 'visits'}
+                      </span>
+                      <h3 className="mt-0.5 truncate font-serif text-base font-medium text-[#1f241d]">
+                        {item.lesson_title}
+                      </h3>
+                      <p className="m-0 truncate text-[11px] text-[#5c6155]">
+                        {item.document_title}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenLessonInClassroom(item.document_id, item.lesson_id, item.sub_tab)
+                      }
+                      className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-xl bg-[#2d3b31] px-3 py-1.5 text-xs font-medium text-[#fcfbf7] hover:bg-[#212b24]"
+                    >
+                      <span>Resume</span>
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         <div>
           <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
             <div>
@@ -127,7 +207,7 @@ export function HomeView({
             {allLessons.length > 0 && (
               <button
                 type="button"
-                onClick={onOpenLibrary}
+                onClick={() => onOpenLibrary('documents')}
                 className="cursor-pointer rounded-full border border-[#dfd9cc] bg-[#fcfbf7] px-3.5 py-1.5 font-mono text-[11px] text-[#4d5247] hover:border-[#2d3b31]/40 hover:text-[#1f241d]"
               >
                 All study materials ({documents.length})
@@ -217,7 +297,7 @@ export function HomeView({
             {documents.length > 0 && (
               <button
                 type="button"
-                onClick={onOpenLibrary}
+                onClick={() => onOpenLibrary('documents')}
                 className="cursor-pointer rounded-full border border-[#dfd9cc] bg-[#fcfbf7] px-3.5 py-1.5 font-mono text-[11px] text-[#4d5247] hover:border-[#2d3b31]/40 hover:text-[#1f241d]"
               >
                 Manage library
@@ -289,7 +369,7 @@ export function HomeView({
                       </button>
                       <button
                         type="button"
-                        onClick={onOpenLibrary}
+                        onClick={() => onOpenLibrary('documents')}
                         className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-[#5c6155] hover:bg-[#efece3] hover:text-[#1f241d]"
                       >
                         <span>Inspect pages & chapters</span>

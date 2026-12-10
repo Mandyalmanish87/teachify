@@ -2,9 +2,12 @@ import { useMemo, useState } from 'react'
 import {
   AlertCircle,
   ArrowRight,
+  Bookmark,
   BookOpen,
   BookOpenText,
   FileText,
+  History,
+  NotebookPen,
   RefreshCw,
   Search,
   Sparkles,
@@ -12,11 +15,29 @@ import {
 } from 'lucide-react'
 import type { DocumentWithLessonCount } from '../../types/dashboard'
 import type { DocumentDetail } from '../../types/document'
+import type {
+  LessonHistoryRecord,
+  LessonNoteRecord,
+  LibraryTab,
+  SavedLessonRecord,
+} from '../../types/studyRecords'
 import { formatBytes, formatShortDate } from '../../utils/format'
+import {
+  AllNotesTab,
+  LessonHistoryTab,
+  SavedLessonsTab,
+} from '../StudyRecords/LibraryStudyRecordsSection'
 import { UploadPanel } from '../UploadPanel'
 
 interface LibraryViewProps {
   documents: DocumentWithLessonCount[]
+  savedLessons?: SavedLessonRecord[]
+  allNotes?: LessonNoteRecord[]
+  lessonHistory?: LessonHistoryRecord[]
+  activeTab?: LibraryTab
+  onChangeTab?: (tab: LibraryTab) => void
+  recordsLoading?: boolean
+  recordsError?: string
   loading: boolean
   error: string
   uploading: boolean
@@ -31,12 +52,22 @@ interface LibraryViewProps {
   onOpenSourcePages: (documentId: string) => void
   onOpenKnowledge?: (documentId: string) => void
   onOpenDocumentClassroom: (documentId: string) => void
-  onOpenLesson: (documentId: string, lessonId: string) => void
+  onOpenLesson: (documentId: string, lessonId: string, options?: { openNotes?: boolean; subTab?: string }) => void
+  onRemoveSavedLesson?: (savedId: string) => Promise<void>
+  onDeleteNote?: (noteId: string) => Promise<void>
+  onClearHistory?: () => Promise<void>
   onDeleteDocument: (documentId: string) => void
 }
 
 export function LibraryView({
   documents,
+  savedLessons = [],
+  allNotes = [],
+  lessonHistory = [],
+  activeTab: controlledTab,
+  onChangeTab,
+  recordsLoading = false,
+  recordsError = '',
   loading,
   error,
   uploading,
@@ -52,9 +83,18 @@ export function LibraryView({
   onOpenKnowledge,
   onOpenDocumentClassroom,
   onOpenLesson,
+  onRemoveSavedLesson,
+  onDeleteNote,
+  onClearHistory,
   onDeleteDocument,
 }: LibraryViewProps) {
+  const [internalTab, setInternalTab] = useState<LibraryTab>('documents')
   const [query, setQuery] = useState('')
+  const currentTab = controlledTab ?? internalTab
+  const setTab = (next: LibraryTab) => {
+    setInternalTab(next)
+    onChangeTab?.(next)
+  }
 
   const filteredDocuments = useMemo(() => {
     const trimmed = query.trim().toLowerCase()
@@ -85,19 +125,94 @@ export function LibraryView({
           </p>
         </div>
 
-        <div className="relative w-full sm:w-80">
-          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-[#8d9084]" />
-          <input
-            type="search"
-            aria-label="Filter study materials and lessons"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter PDFs or saved lessons…"
-            className="w-full rounded-full border border-[#ded8ca] bg-[#fcfbf7] py-2 pr-4 pl-9 text-xs text-[#1f241d] placeholder:text-[#8d9084] focus:border-[#b85d38] focus:outline-none"
-          />
-        </div>
+        {currentTab === 'documents' && (
+          <div className="relative w-full sm:w-80">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-3.5 w-3.5 -translate-y-1/2 text-[#8d9084]" />
+            <input
+              type="search"
+              aria-label="Filter study materials and lessons"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter PDFs or saved lessons…"
+              className="w-full rounded-full border border-[#ded8ca] bg-[#fcfbf7] py-2 pr-4 pl-9 text-xs text-[#1f241d] placeholder:text-[#8d9084] focus:border-[#b85d38] focus:outline-none"
+            />
+          </div>
+        )}
       </div>
 
+      {/* Library Section Tabs */}
+      <div
+        role="tablist"
+        aria-label="Library sections"
+        className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-[#e3ddd0] bg-[#fcfbf7] p-1"
+      >
+        {(
+          [
+            ['documents', `Documents & PDFs (${documents.length})`, BookOpen],
+            ['saved', `Saved Lessons (${savedLessons.length})`, Bookmark],
+            ['notes', `Personal Notes (${allNotes.length})`, NotebookPen],
+            ['history', `Lesson History (${lessonHistory.length})`, History],
+          ] as const
+        ).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={currentTab === id}
+            onClick={() => setTab(id)}
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-medium transition-colors ${
+              currentTab === id
+                ? 'bg-[#2d3b31] text-[#fcfbf7]'
+                : 'text-[#4d5247] hover:bg-[#efece3] hover:text-[#1f241d]'
+            }`}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            <span>{label}</span>
+          </button>
+        ))}
+      </div>
+
+      {currentTab === 'saved' && (
+        <SavedLessonsTab
+          savedLessons={savedLessons}
+          loading={recordsLoading}
+          error={recordsError}
+          onOpenLesson={(rec) => onOpenLesson(rec.documentId, rec.lessonId)}
+          onRemoveSaved={async (savedId) => {
+            if (onRemoveSavedLesson) await onRemoveSavedLesson(savedId)
+          }}
+        />
+      )}
+
+      {currentTab === 'notes' && (
+        <AllNotesTab
+          notes={allNotes}
+          loading={recordsLoading}
+          error={recordsError}
+          onOpenLessonNotes={(note) =>
+            onOpenLesson(note.document_id, note.lesson_id, { openNotes: true })
+          }
+          onDeleteNote={async (noteId) => {
+            if (onDeleteNote) await onDeleteNote(noteId)
+          }}
+        />
+      )}
+
+      {currentTab === 'history' && (
+        <LessonHistoryTab
+          history={lessonHistory}
+          loading={recordsLoading}
+          error={recordsError}
+          onResumeLesson={(item) =>
+            onOpenLesson(item.document_id, item.lesson_id, { subTab: item.sub_tab })
+          }
+          onClearHistory={async () => {
+            if (onClearHistory) await onClearHistory()
+          }}
+        />
+      )}
+
+      {currentTab === 'documents' && (
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[360px_minmax(0,1fr)]">
         <div className="min-w-0">
           <UploadPanel
@@ -293,6 +408,7 @@ export function LibraryView({
           )}
         </section>
       </div>
+      )}
     </div>
   )
 }

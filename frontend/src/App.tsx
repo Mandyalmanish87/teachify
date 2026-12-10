@@ -1,6 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from './api/client'
 import { fetchWorkspaceSnapshot } from './api/dashboard'
+import {
+  clearLessonHistory,
+  deleteLessonNote,
+  listAllNotes,
+  listLessonHistory,
+  listSavedLessons,
+  recordLessonHistory,
+  removeSavedLesson,
+  saveLessonBookmark,
+} from './api/studyRecords'
 import {
   deleteDocument,
   extractDocument,
@@ -55,6 +65,12 @@ import type {
   LessonSummary,
 } from './types/lesson'
 import type { CitationInspectionTarget } from './types/qa'
+import type {
+  LessonHistoryRecord,
+  LessonNoteRecord,
+  LibraryTab,
+  SavedLessonRecord,
+} from './types/studyRecords'
 
 function describeLessonError(err: unknown): LessonErrorInfo {
   const fallbackMessage =
@@ -174,6 +190,14 @@ export default function App() {
 
   const [lessons, setLessons] = useState<LessonSummary[]>([])
   const [activeLesson, setActiveLesson] = useState<LessonPlan | null>(null)
+  const [savedLessons, setSavedLessons] = useState<SavedLessonRecord[]>([])
+  const [allNotes, setAllNotes] = useState<LessonNoteRecord[]>([])
+  const [lessonHistory, setLessonHistory] = useState<LessonHistoryRecord[]>([])
+  const [recordsLoading, setRecordsLoading] = useState(false)
+  const [recordsError, setRecordsError] = useState('')
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>('documents')
+  const [openNotesRequestNonce, setOpenNotesRequestNonce] = useState(0)
+  const lastRecordedHistoryRef = useRef<string>('')
   const [generatingLesson, setGeneratingLesson] = useState(false)
   const [generationStartedAtMs, setGenerationStartedAtMs] = useState<number>(0)
   const [generationStatus, setGenerationStatus] = useState<LessonGenerationStatus | null>(null)
@@ -318,12 +342,58 @@ export default function App() {
     [loadKnowledgeForDocument, loadLessonsForDocument, syncWorkspaceSnapshot],
   )
 
+  const refreshStudyRecords = useCallback(async () => {
+    setRecordsLoading(true)
+    try {
+      const [saved, notes, hist] = await Promise.all([
+        listSavedLessons().catch(() => [] as SavedLessonRecord[]),
+        listAllNotes().catch(() => [] as LessonNoteRecord[]),
+        listLessonHistory({ limit: 30 }).catch(() => [] as LessonHistoryRecord[]),
+      ])
+      setSavedLessons(saved)
+      setAllNotes(notes)
+      setLessonHistory(hist)
+      setRecordsError('')
+    } catch (err) {
+      setRecordsError(err instanceof Error ? err.message : 'Unable to load study records.')
+    } finally {
+      setRecordsLoading(false)
+    }
+  }, [])
+
+  const recordHistorySafely = useCallback(
+    async (params: {
+      lessonId: string
+      documentId: string
+      topicId?: string | null
+      topicTitle?: string
+      subTab?: string
+    }) => {
+      const key = `${params.lessonId}:${params.subTab ?? 'whiteboard'}`
+      if (lastRecordedHistoryRef.current === key) return
+      lastRecordedHistoryRef.current = key
+      try {
+        const rec = await recordLessonHistory({
+          lesson_id: params.lessonId,
+          document_id: params.documentId,
+          topic_id: params.topicId ?? null,
+          topic_title: params.topicTitle ?? '',
+          sub_tab: params.subTab ?? 'whiteboard',
+        })
+        setLessonHistory((prev) => [rec, ...prev.filter((h) => h.lesson_id !== rec.lesson_id)])
+      } catch {
+        // Silently ignore in offline/unmocked legacy tests
+      }
+    },
+    [],
+  )
+
   useEffect(() => {
     void (async () => {
       await refreshHealth()
-      await refreshWorkspace()
+      await Promise.all([refreshWorkspace(), refreshStudyRecords()])
     })()
-  }, [refreshHealth, refreshWorkspace])
+  }, [refreshHealth, refreshWorkspace, refreshStudyRecords])
 
   useEffect(() => {
     if (!generatingLesson || !activeDocument) return
@@ -398,6 +468,13 @@ export default function App() {
       const plan = await getLesson(lessonId)
       setActiveLesson(plan)
       setSelectedTopicId(plan.topics[0]?.id ?? null)
+      void recordHistorySafely({
+        lessonId: plan.lesson_id,
+        documentId: plan.document_id,
+        topicId: plan.topics[0]?.id ?? null,
+        topicTitle: plan.topics[0]?.title ?? '',
+        subTab: classroomTab,
+      })
     } catch (err) {
       setLessonErrorInfo(describeLessonError(err))
     }
@@ -430,6 +507,13 @@ export default function App() {
       ])
       setLessons(summaries)
       setGenerationStatus(latestStatus)
+      void recordHistorySafely({
+        lessonId: generated.lesson_id,
+        documentId: docId,
+        topicId: generated.topics[0]?.id ?? null,
+        topicTitle: generated.topics[0]?.title ?? '',
+        subTab: classroomTab,
+      })
       await syncWorkspaceSnapshot()
     } catch (err) {
       setLessonErrorInfo(describeLessonError(err))
@@ -442,7 +526,7 @@ export default function App() {
 
   async function openInClassroom(
     documentId: string,
-    options?: { tab?: ClassroomSubTab; lessonId?: string },
+    options?: { tab?: ClassroomSubTab; lessonId?: string; openNotes?: boolean },
   ) {
     setActiveView('classroom')
     setClassroomTab(options?.tab ?? 'whiteboard')
@@ -456,10 +540,72 @@ export default function App() {
         const detail = await getDocument(documentId)
         setActiveDocument(detail)
         setCurrentPage(1)
-        await Promise.all([
-          loadLessonsForDocument(documentId, options?.lessonId),
-          loadKnowledgeForDocument(documentId),
+        const [summaries, status] = await Promise.all([
+          listDocumentLessons(documentId).catch(() => [] as LessonSummary[]),
+          getLessonGenerationStatus(documentId).catch(() => null),
         ])
+        setLessons(summaries)
+        setGenerationStatus(status)
+
+        const [kStatus, cStatus] = await Promise.all([
+          getDocumentUnderstandingStatus(documentId).catch(() => null),
+          getDocumentCurriculumStatus(documentId).catch(() => null),
+        ])
+        setKnowledgeStatus(kStatus)
+        setCurriculumStatus(cStatus)
+        const [loadedKnowledge, loadedCurriculum] = await Promise.all([
+          kStatus && kStatus.status !== 'not_started'
+            ? getDocumentKnowledge(documentId).catch(() => null)
+            : Promise.resolve(null),
+          cStatus && (cStatus.status === 'ready' || Boolean(cStatus.curriculum_id))
+            ? getDocumentCurriculum(documentId).catch(() => null)
+            : Promise.resolve(null),
+        ])
+        setKnowledge(loadedKnowledge)
+        setCurriculum(loadedCurriculum)
+
+        const targetLessonPlanSummary =
+          (options?.lessonId
+            ? summaries.find((item) => item.lesson_id === options.lessonId)
+            : undefined) ?? (!options?.lessonId ? summaries[0] : undefined)
+
+        if (targetLessonPlanSummary) {
+          const plan = await getLesson(targetLessonPlanSummary.lesson_id)
+          setActiveLesson(plan)
+          setSelectedTopicId(plan.topics[0]?.id ?? null)
+          void recordHistorySafely({
+            lessonId: plan.lesson_id,
+            documentId,
+            topicId: plan.topics[0]?.id ?? null,
+            topicTitle: plan.topics[0]?.title ?? '',
+            subTab: options?.tab ?? 'whiteboard',
+          })
+        } else if (options?.lessonId && loadedCurriculum) {
+          const matchedCurLesson = loadedCurriculum.lessons.find(
+            (cl) => cl.id === options.lessonId,
+          )
+          if (matchedCurLesson) {
+            const plan = curriculumLessonToClassroomPlan(
+              loadedCurriculum,
+              matchedCurLesson,
+              detail,
+              loadedKnowledge,
+            )
+            setActiveLesson(plan)
+            setSelectedTopicId(plan.topics[0]?.id ?? null)
+            void recordHistorySafely({
+              lessonId: matchedCurLesson.id,
+              documentId,
+              topicId: plan.topics[0]?.id ?? null,
+              topicTitle: plan.topics[0]?.title ?? '',
+              subTab: options?.tab ?? 'whiteboard',
+            })
+          } else {
+            setActiveLesson(null)
+          }
+        } else {
+          setActiveLesson(null)
+        }
       } catch (err) {
         setUploadError(
           err instanceof Error ? err.message : 'Failed to load document.',
@@ -468,7 +614,19 @@ export default function App() {
         setLoadingDetail(false)
       }
     } else if (options?.lessonId && activeLesson?.lesson_id !== options.lessonId) {
-      await handleSelectSavedLesson(options.lessonId)
+      const matchedSummary = lessons.find((item) => item.lesson_id === options.lessonId)
+      if (matchedSummary) {
+        await handleSelectSavedLesson(options.lessonId)
+      } else if (curriculum) {
+        const matchedCurLesson = curriculum.lessons.find((cl) => cl.id === options.lessonId)
+        if (matchedCurLesson && activeDocument) {
+          handleOpenCurriculumLessonInClassroom(matchedCurLesson)
+        }
+      }
+    }
+
+    if (options?.openNotes) {
+      setOpenNotesRequestNonce((n) => n + 1)
     }
   }
 
@@ -538,7 +696,10 @@ export default function App() {
     setUploadError('')
     try {
       await deleteDocument(documentId)
-      const snapshot = await syncWorkspaceSnapshot()
+      const [snapshot] = await Promise.all([
+        syncWorkspaceSnapshot(),
+        refreshStudyRecords(),
+      ])
       const remaining = snapshot?.documents ?? []
       if (activeDocument?.document_id === documentId) {
         const nextId = remaining[0]?.document_id
@@ -685,6 +846,32 @@ export default function App() {
     setSelectedTopicId(classroomPlan.topics[0]?.id ?? null)
     setClassroomTab('whiteboard')
     setReturnedFromCitation(false)
+    void recordHistorySafely({
+      lessonId: lesson.id,
+      documentId: activeDocument.document_id,
+      topicId: classroomPlan.topics[0]?.id ?? null,
+      topicTitle: classroomPlan.topics[0]?.title ?? '',
+      subTab: 'whiteboard',
+    })
+  }
+
+  async function handleToggleBookmark(lessonId: string, documentId: string) {
+    setRecordsError('')
+    const existing = savedLessons.find((s) => s.lesson_id === lessonId)
+    try {
+      if (existing) {
+        await removeSavedLesson(existing.id)
+        setSavedLessons((prev) => prev.filter((s) => s.id !== existing.id))
+      } else {
+        const created = await saveLessonBookmark({
+          lesson_id: lessonId,
+          document_id: documentId,
+        })
+        setSavedLessons((prev) => [created, ...prev.filter((s) => s.lesson_id !== created.lesson_id)])
+      }
+    } catch (err) {
+      setRecordsError(err instanceof Error ? err.message : 'Unable to update saved lesson bookmark.')
+    }
   }
 
   async function handleReextractDocument(force: boolean) {
@@ -726,6 +913,8 @@ export default function App() {
           <HomeView
             documents={workspaceDocuments}
             allLessons={allLessons}
+            savedLessons={savedLessons}
+            lessonHistory={lessonHistory}
             selectedDocId={composerDocId}
             loading={workspaceLoading}
             error={workspaceError}
@@ -734,18 +923,27 @@ export default function App() {
             maxUploadMb={health?.max_upload_mb ?? 30}
             uploadError={uploadError}
             lastUploaded={lastUploadedDoc}
-            onRetry={() => void refreshWorkspace()}
+            onRetry={() => {
+              void refreshWorkspace()
+              void refreshStudyRecords()
+            }}
             onSelectDocId={setComposerDocId}
             onStartLearning={(params) => void handleStartLearningFromHome(params)}
             onUploadPdf={handleUpload}
             onDismissUploadSuccess={() => setLastUploadedDoc(null)}
-            onOpenLessonInClassroom={(docId, lessonId) =>
-              void openInClassroom(docId, { tab: 'whiteboard', lessonId })
+            onOpenLessonInClassroom={(docId, lessonId, subTab) =>
+              void openInClassroom(docId, {
+                tab: (subTab as ClassroomSubTab | undefined) ?? 'whiteboard',
+                lessonId,
+              })
             }
             onOpenDocumentInClassroom={(docId) =>
               void openInClassroom(docId, { tab: 'whiteboard' })
             }
-            onOpenLibrary={() => setActiveView('library')}
+            onOpenLibrary={(tab) => {
+              if (tab) setLibraryTab(tab)
+              setActiveView('library')
+            }}
           />
         )}
 
@@ -780,6 +978,10 @@ export default function App() {
             curriculumStatus={curriculumStatus}
             curriculumBusy={curriculumBusy}
             curriculumError={curriculumError}
+            savedLessons={savedLessons}
+            openNotesRequestNonce={openNotesRequestNonce}
+            onToggleBookmark={handleToggleBookmark}
+            onNotesChanged={() => void refreshStudyRecords()}
             onBackToExplore={() => setActiveView('explore')}
             onOpenLibrary={() => setActiveView('library')}
             onChangeSubTab={(tab) => {
@@ -814,6 +1016,13 @@ export default function App() {
         {activeView === 'library' && (
           <LibraryView
             documents={workspaceDocuments}
+            savedLessons={savedLessons}
+            allNotes={allNotes}
+            lessonHistory={lessonHistory}
+            activeTab={libraryTab}
+            onChangeTab={setLibraryTab}
+            recordsLoading={recordsLoading}
+            recordsError={recordsError}
             loading={workspaceLoading}
             error={workspaceError}
             uploading={uploading}
@@ -822,7 +1031,10 @@ export default function App() {
             uploadError={uploadError}
             lastUploaded={lastUploadedDoc}
             deletingId={deletingId}
-            onRetry={() => void refreshWorkspace()}
+            onRetry={() => {
+              void refreshWorkspace()
+              void refreshStudyRecords()
+            }}
             onUpload={handleUpload}
             onDismissUploadSuccess={() => setLastUploadedDoc(null)}
             onOpenSourcePages={(docId) =>
@@ -834,9 +1046,25 @@ export default function App() {
             onOpenDocumentClassroom={(docId) =>
               void openInClassroom(docId, { tab: 'whiteboard' })
             }
-            onOpenLesson={(docId, lessonId) =>
-              void openInClassroom(docId, { tab: 'whiteboard', lessonId })
+            onOpenLesson={(docId, lessonId, options) =>
+              void openInClassroom(docId, {
+                tab: (options?.subTab as ClassroomSubTab | undefined) ?? 'whiteboard',
+                lessonId,
+                openNotes: options?.openNotes,
+              })
             }
+            onRemoveSavedLesson={async (savedId) => {
+              await removeSavedLesson(savedId)
+              setSavedLessons((prev) => prev.filter((s) => s.id !== savedId))
+            }}
+            onDeleteNote={async (noteId) => {
+              await deleteLessonNote(noteId)
+              setAllNotes((prev) => prev.filter((n) => n.id !== noteId))
+            }}
+            onClearHistory={async () => {
+              await clearLessonHistory()
+              setLessonHistory([])
+            }}
             onDeleteDocument={(docId) => void handleDeleteDocument(docId)}
           />
         )}

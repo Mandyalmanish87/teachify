@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
+  Bookmark,
   BookMarked,
   BookOpen,
   BookOpenText,
   ClipboardCheck,
   Layers,
   Loader2,
+  NotebookPen,
   Presentation,
   SlidersHorizontal,
 } from 'lucide-react'
@@ -35,6 +37,7 @@ import type {
   LessonSummary,
 } from '../../types/lesson'
 import type { CitationInspectionTarget } from '../../types/qa'
+import type { SavedLessonRecord } from '../../types/studyRecords'
 import {
   generateLecture,
   getLecture,
@@ -49,6 +52,7 @@ import type { WhiteboardFrameScene, WhiteboardSceneSequence } from '../../types/
 import { DocumentOverview } from '../DocumentOverview'
 import { KnowledgeExplorer } from '../Knowledge/KnowledgeExplorer'
 import { QuizWorkspace } from '../Quiz/QuizWorkspace'
+import { LessonNotesPanel } from '../StudyRecords/LessonNotesPanel'
 import { LessonGeneratorCard } from '../LessonPlanner/LessonGeneratorCard'
 import { LessonPlanPanel } from '../LessonPlanner/LessonPlanPanel'
 import { PageTextExplorer } from '../PageTextExplorer'
@@ -218,6 +222,10 @@ interface ClassroomViewProps {
   curriculumStatus?: CurriculumGenerationStatus | null
   curriculumBusy?: boolean
   curriculumError?: string
+  savedLessons?: SavedLessonRecord[]
+  openNotesRequestNonce?: number
+  onToggleBookmark?: (lessonId: string, documentId: string) => Promise<void>
+  onNotesChanged?: () => void
   onBackToExplore: () => void
   onOpenLibrary: () => void
   onChangeSubTab: (tab: ClassroomSubTab) => void
@@ -266,6 +274,10 @@ export function ClassroomView({
   curriculumStatus = null,
   curriculumBusy = false,
   curriculumError = '',
+  savedLessons = [],
+  openNotesRequestNonce = 0,
+  onToggleBookmark,
+  onNotesChanged,
   onBackToExplore,
   onOpenLibrary,
   onChangeSubTab,
@@ -300,6 +312,9 @@ export function ClassroomView({
   const [generatingLecture, setGeneratingLecture] = useState(false)
   const [lectureProgressText, setLectureProgressText] = useState('')
   const [lectureError, setLectureError] = useState('')
+  const [notesOpen, setNotesOpen] = useState(false)
+  const [bookmarkBusy, setBookmarkBusy] = useState(false)
+  const [notesCountForLesson, setNotesCountForLesson] = useState<number | null>(null)
   const [lectureReturnTarget, setLectureReturnTarget] = useState<{
     lectureId: string
     segmentId: string
@@ -319,6 +334,12 @@ export function ClassroomView({
   }, [activeLesson, selectedTopicId])
 
   const activeTopic = activeLesson?.topics[activeTopicIndex] ?? null
+
+  useEffect(() => {
+    if (openNotesRequestNonce > 0) {
+      setNotesOpen(true)
+    }
+  }, [openNotesRequestNonce])
 
   useEffect(() => {
     if (!document || !activeLesson || !activeTopic) {
@@ -728,6 +749,55 @@ export function ClassroomView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {(() => {
+            const targetLessonId = activeLesson?.lesson_id ?? activeLecture?.lesson_id ?? null
+            const targetLessonTitle =
+              activeLesson?.subject ||
+              activeLecture?.title ||
+              docTitle
+            if (!targetLessonId) return null
+            const isSaved = savedLessons.some((s) => s.lesson_id === targetLessonId)
+            return (
+              <>
+                {onToggleBookmark && (
+                  <button
+                    type="button"
+                    disabled={bookmarkBusy}
+                    aria-pressed={isSaved}
+                    onClick={async () => {
+                      setBookmarkBusy(true)
+                      try {
+                        await onToggleBookmark(targetLessonId, document.document_id)
+                      } finally {
+                        setBookmarkBusy(false)
+                      }
+                    }}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                      isSaved
+                        ? 'border-[#b85d38] bg-[#f8eae6] text-[#9c4c2b]'
+                        : 'border-[#ded8ca] bg-[#f6f3eb] text-[#2d3129] hover:border-[#b85d38]/60'
+                    }`}
+                  >
+                    <Bookmark className={`h-3.5 w-3.5 ${isSaved ? 'fill-[#b85d38]' : ''}`} />
+                    <span>{isSaved ? 'Saved Lesson' : 'Save Lesson'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setNotesOpen(true)}
+                  title={`Open personal notes for ${targetLessonTitle}`}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#ded8ca] bg-[#f6f3eb] px-3 py-1.5 text-xs font-medium text-[#2d3129] hover:border-[#2d3b31]"
+                >
+                  <NotebookPen className="h-3.5 w-3.5 text-[#355c37]" />
+                  <span>
+                    Notes{notesCountForLesson !== null && notesCountForLesson > 0 ? ` (${notesCountForLesson})` : ''}
+                  </span>
+                </button>
+              </>
+            )
+          })()}
+
           {lessons.length > 0 && (
             <select
               aria-label="Switch active classroom lesson"
@@ -1334,6 +1404,19 @@ export function ClassroomView({
             />
           </div>
         </div>
+      )}
+      {notesOpen && (activeLesson?.lesson_id ?? activeLecture?.lesson_id) && (
+        <LessonNotesPanel
+          lessonId={activeLesson?.lesson_id ?? activeLecture?.lesson_id ?? ''}
+          lessonTitle={activeLesson?.subject || activeLecture?.title || docTitle}
+          documentTitle={docTitle}
+          activeTopicId={activeTopic?.id ?? null}
+          onNotesChanged={(cnt) => {
+            setNotesCountForLesson(cnt)
+            onNotesChanged?.()
+          }}
+          onClose={() => setNotesOpen(false)}
+        />
       )}
     </div>
   )

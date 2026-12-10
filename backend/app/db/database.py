@@ -790,6 +790,62 @@ CREATE INDEX IF NOT EXISTS idx_quiz_attempts_document
 
 CREATE INDEX IF NOT EXISTS idx_quiz_answers_attempt
     ON quiz_answers(attempt_id, question_id);
+
+CREATE TABLE IF NOT EXISTS saved_lessons (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    lesson_id TEXT NOT NULL UNIQUE,
+    lesson_source TEXT NOT NULL DEFAULT 'lesson_plan',
+    curriculum_id TEXT,
+    lesson_title TEXT NOT NULL,
+    document_title TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
+    topic_count INTEGER NOT NULL DEFAULT 0,
+    saved_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lesson_notes (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    lesson_id TEXT NOT NULL,
+    lesson_source TEXT NOT NULL DEFAULT 'lesson_plan',
+    lesson_title TEXT NOT NULL,
+    document_title TEXT NOT NULL,
+    topic_id TEXT,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lesson_history (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    lesson_id TEXT NOT NULL UNIQUE,
+    lesson_source TEXT NOT NULL DEFAULT 'lesson_plan',
+    curriculum_id TEXT,
+    lesson_title TEXT NOT NULL,
+    document_title TEXT NOT NULL,
+    subject TEXT NOT NULL DEFAULT '',
+    topic_id TEXT,
+    topic_title TEXT NOT NULL DEFAULT '',
+    sub_tab TEXT NOT NULL DEFAULT 'whiteboard',
+    open_count INTEGER NOT NULL DEFAULT 1,
+    first_accessed_at TEXT NOT NULL,
+    last_accessed_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_saved_lessons_saved_at
+    ON saved_lessons(saved_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_lesson_notes_lesson_updated
+    ON lesson_notes(lesson_id, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_lesson_notes_doc
+    ON lesson_notes(document_id, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_lesson_history_last_accessed
+    ON lesson_history(last_accessed_at DESC);
 """
 
 

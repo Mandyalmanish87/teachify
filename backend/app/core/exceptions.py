@@ -424,6 +424,28 @@ class QuizValidationError(AppError):
         )
 
 
+class SavedLessonNotFoundError(AppError):
+    """Raised when a requested saved lesson bookmark ID does not exist."""
+
+    def __init__(self, saved_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="saved_lesson_not_found",
+            detail=f"Saved lesson bookmark '{saved_id}' was not found.",
+        )
+
+
+class LessonNoteNotFoundError(AppError):
+    """Raised when a requested personal lesson note ID does not exist."""
+
+    def __init__(self, note_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="lesson_note_not_found",
+            detail=f"Lesson note '{note_id}' was not found.",
+        )
+
+
 async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
     """Serialize domain errors cleanly while keeping standard `detail` compatibility."""
     return JSONResponse(

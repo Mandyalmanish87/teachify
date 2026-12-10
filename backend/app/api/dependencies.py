@@ -13,6 +13,7 @@ from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lecture_repository import LectureRepository
 from app.db.lesson_repository import LessonRepository
 from app.db.quiz_repository import QuizRepository
+from app.db.study_records_repository import StudyRecordsRepository
 from app.db.whiteboard_repository import WhiteboardRepository
 from app.services.audio_service import AudioService
 from app.services.conversation_service import ConversationTutorService
@@ -24,6 +25,7 @@ from app.services.grounded_qa import GroundedQAService
 from app.services.lecture_generator import LectureGeneratorService
 from app.services.lesson_planner import LessonPlannerService
 from app.services.quiz_service import QuizService
+from app.services.study_records_service import StudyRecordsService
 from app.services.whiteboard_service import WhiteboardService
 
 
@@ -146,3 +148,13 @@ def get_quiz_repository(request: Request) -> QuizRepository:
 def get_quiz_service(request: Request) -> QuizService:
     """Return the Day 16 source-grounded quiz & assessment service."""
     return request.app.state.quiz_service
+
+
+def get_study_records_repository(request: Request) -> StudyRecordsRepository:
+    """Return the Day 17 saved lessons, notes, and history repository."""
+    return request.app.state.study_records_repository
+
+
+def get_study_records_service(request: Request) -> StudyRecordsService:
+    """Return the Day 17 saved lessons, notes, and history service."""
+    return request.app.state.study_records_service
