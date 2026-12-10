@@ -1,7 +1,10 @@
 """Domain exceptions and consistent HTTP error handling."""
 
+import logging
 from fastapi import Request
 from fastapi.responses import JSONResponse
+
+_logger = logging.getLogger("ai_learning_studio.errors")
 
 
 class AppError(Exception):
@@ -446,9 +449,91 @@ class LessonNoteNotFoundError(AppError):
         )
 
 
+class AuthenticationRequiredError(AppError):
+    """Raised when an endpoint requires a valid user session or bearer token."""
+
+    def __init__(self, detail: str = "Authentication required. Please sign in to continue.") -> None:
+        super().__init__(
+            status_code=401,
+            code="authentication_required",
+            detail=detail,
+        )
+
+
+class InvalidCredentialsError(AppError):
+    """Raised when email/password sign-in fails verification."""
+
+    def __init__(self, detail: str = "Invalid email or password.") -> None:
+        super().__init__(
+            status_code=401,
+            code="invalid_credentials",
+            detail=detail,
+        )
+
+
+class AccountExistsError(AppError):
+    """Raised when attempting to register an already used email address."""
+
+    def __init__(self, email: str) -> None:
+        super().__init__(
+            status_code=409,
+            code="account_already_exists",
+            detail=f"An account for '{email}' is already registered.",
+        )
+
+
+class ResourceForbiddenError(AppError):
+    """Raised when an authenticated user attempts to access another user's private resource."""
+
+    def __init__(self, detail: str = "You do not have permission to access this resource.") -> None:
+        super().__init__(
+            status_code=403,
+            code="resource_forbidden",
+            detail=detail,
+        )
+
+
+class RateLimitExceededError(AppError):
+    """Raised when a client exceeds configured rate limits for expensive operations."""
+
+    def __init__(self, retry_after_seconds: int) -> None:
+        self.retry_after_seconds = max(1, int(retry_after_seconds))
+        super().__init__(
+            status_code=429,
+            code="rate_limit_exceeded",
+            detail=f"Too many requests. Please retry in {self.retry_after_seconds} seconds.",
+        )
+
+
 async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
     """Serialize domain errors cleanly while keeping standard `detail` compatibility."""
+    headers = (
+        {"Retry-After": str(exc.retry_after_seconds)}
+        if isinstance(exc, RateLimitExceededError)
+        else None
+    )
     return JSONResponse(
         status_code=exc.status_code,
         content={"detail": exc.detail, "code": exc.code},
+        headers=headers,
+    )
+
+
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Log unexpected server errors safely without leaking internals to HTTP callers."""
+    _logger.exception(
+        "Unhandled server exception",
+        extra={
+            "event": "unhandled_exception",
+            "method": request.method,
+            "path": request.url.path,
+        },
+        exc_info=exc,
+    )
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "An unexpected internal error occurred. Check server logs for details.",
+            "code": "internal_server_error",
+        },
     )

@@ -53,6 +53,7 @@ class DocumentRepository:
         extractor_version: str = "2.0",
         extracted_at: str | None = None,
         extraction_error: str = "",
+        owner_id: str = "local",
     ) -> None:
         """Persist a document, its pages, and its detected sections atomically."""
         computed_text_pages = (
@@ -83,8 +84,8 @@ class DocumentRepository:
                     text_page_count, empty_page_count, ocr_needed_page_count,
                     has_selectable_text, heading_source,
                     extraction_status, extractor_version, extracted_at, extraction_error,
-                    created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    created_at, owner_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     document_id,
@@ -111,6 +112,7 @@ class DocumentRepository:
                     effective_extracted_at,
                     extraction_error,
                     created_at,
+                    owner_id or "local",
                 ),
             )
             self._insert_pages_and_sections(
@@ -300,20 +302,35 @@ class DocumentRepository:
             updated_at=updated_at or None,
         )
 
-    def list_documents(self) -> list[DocumentSummary]:
-        """Return all uploaded documents ordered newest first."""
+    def list_documents(self, *, owner_id: str | None = None) -> list[DocumentSummary]:
+        """Return uploaded documents ordered newest first (optionally scoped by owner)."""
         with get_connection(self.db_path) as conn:
-            rows = conn.execute(
-                """
-                SELECT
-                    d.*,
-                    COUNT(s.id) AS section_count
-                FROM documents d
-                LEFT JOIN document_sections s ON s.document_id = d.id
-                GROUP BY d.id
-                ORDER BY d.created_at DESC
-                """
-            ).fetchall()
+            if owner_id is not None:
+                rows = conn.execute(
+                    """
+                    SELECT
+                        d.*,
+                        COUNT(s.id) AS section_count
+                    FROM documents d
+                    LEFT JOIN document_sections s ON s.document_id = d.id
+                    WHERE d.owner_id = ?
+                    GROUP BY d.id
+                    ORDER BY d.created_at DESC
+                    """,
+                    (owner_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    """
+                    SELECT
+                        d.*,
+                        COUNT(s.id) AS section_count
+                    FROM documents d
+                    LEFT JOIN document_sections s ON s.document_id = d.id
+                    GROUP BY d.id
+                    ORDER BY d.created_at DESC
+                    """
+                ).fetchall()
         return [self._row_to_summary(row) for row in rows]
 
     def get_document(self, document_id: str) -> DocumentDetail | None:

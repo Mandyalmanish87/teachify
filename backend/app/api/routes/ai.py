@@ -2,7 +2,14 @@
 
 from fastapi import APIRouter, Depends, Query
 
-from app.api.dependencies import get_grounded_qa_service
+from app.api.dependencies import (
+    enforce_request_ownership,
+    get_access_service,
+    get_current_owner_id,
+    get_grounded_qa_service,
+    limit_generation_requests,
+)
+from app.services.access_service import AccessControlService
 from app.models.qa import (
     AIProviderStatusResponse,
     ContextPreviewResponse,
@@ -11,7 +18,7 @@ from app.models.qa import (
 )
 from app.services.grounded_qa import GroundedQAService
 
-router = APIRouter(prefix="/ai", tags=["ai"])
+router = APIRouter(prefix="/ai", tags=["ai"], dependencies=[Depends(enforce_request_ownership)])
 
 
 @router.get("/status", response_model=AIProviderStatusResponse)
@@ -47,10 +54,17 @@ def preview_grounded_context(
     )
 
 
-@router.post("/ask", response_model=GroundedAnswerResponse)
+@router.post(
+    "/ask",
+    response_model=GroundedAnswerResponse,
+    dependencies=[Depends(limit_generation_requests)],
+)
 async def ask_grounded_question(
     payload: GroundedAnswerRequest,
+    owner_id: str = Depends(get_current_owner_id),
+    access: AccessControlService = Depends(get_access_service),
     service: GroundedQAService = Depends(get_grounded_qa_service),
 ) -> GroundedAnswerResponse:
     """Answer a student question grounded strictly in extracted SQLite PDF pages."""
+    access.require_document_owner(payload.document_id, owner_id)
     return await service.answer_question(payload)

@@ -2,9 +2,12 @@
 
 from datetime import datetime, timezone
 import hashlib
+import logging
 from pathlib import Path
 import re
 from uuid import uuid4
+
+_logger = logging.getLogger("ai_learning_studio.documents")
 
 from fastapi import UploadFile
 
@@ -70,7 +73,9 @@ class DocumentService:
         self.uploads_dir = settings.resolve_uploads_dir().resolve()
         self.uploads_dir.mkdir(parents=True, exist_ok=True)
 
-    async def ingest_upload(self, file: UploadFile) -> DocumentDetail:
+    async def ingest_upload(
+        self, file: UploadFile, *, owner_id: str = "local"
+    ) -> DocumentDetail:
         """Stream, validate, store, extract, and persist an uploaded PDF file."""
         display_filename = sanitize_display_filename(file.filename or "")
         if not file.filename or not display_filename.lower().endswith(".pdf"):
@@ -175,8 +180,21 @@ class DocumentService:
                 created_at=created_at,
                 pages=extraction.pages,
                 sections=extraction.sections,
+                owner_id=owner_id,
             )
-        except Exception:
+            _logger.info(
+                "Uploaded and indexed PDF %s (%d pages)",
+                document_id,
+                extraction.page_count,
+                extra={"event": "document_uploaded"},
+            )
+        except Exception as exc:
+            _logger.warning(
+                "PDF upload rejected or failed (%s): %s",
+                type(exc).__name__,
+                str(exc),
+                extra={"event": "document_upload_failed"},
+            )
             staging_path.unlink(missing_ok=True)
             destination.unlink(missing_ok=True)
             raise
@@ -189,9 +207,9 @@ class DocumentService:
             raise RuntimeError("Uploaded document could not be loaded after persistence.")
         return document
 
-    def list_documents(self) -> list[DocumentSummary]:
-        """Return all persisted documents ordered by upload recency."""
-        return self.repository.list_documents()
+    def list_documents(self, *, owner_id: str | None = None) -> list[DocumentSummary]:
+        """Return persisted documents ordered by upload recency (optionally owner-scoped)."""
+        return self.repository.list_documents(owner_id=owner_id)
 
     def get_document(self, document_id: str) -> DocumentDetail:
         """Return full extracted details for a single document."""

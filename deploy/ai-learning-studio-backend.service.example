@@ -1,0 +1,24 @@
+# Example systemd Unit for AI Learning Studio FastAPI Backend
+# Note: SQLite WAL architecture intentionally uses a single Uvicorn worker (--workers 1)
+# so background TTS coordination, rate limiting, and SQLite writes stay coordinated cleanly.
+
+[Unit]
+Description=AI Learning Studio FastAPI Service
+After=network.target
+
+[Service]
+Type=simple
+User=ai-learning-studio
+Group=ai-learning-studio
+WorkingDirectory=/opt/ai-learning-studio/backend
+EnvironmentFile=/opt/ai-learning-studio/backend/.env
+ExecStart=/opt/ai-learning-studio/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/ai-learning-studio/backend/storage
+
+[Install]
+WantedBy=multi-user.target

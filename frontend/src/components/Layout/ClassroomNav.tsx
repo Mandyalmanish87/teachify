@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { BookOpen, Compass, Menu, Presentation, X } from 'lucide-react'
+import { BookOpen, Compass, LogIn, LogOut, Menu, Presentation, User, X } from 'lucide-react'
+import type { UserProfile } from '../../types/auth'
 import type { AppView } from '../../types/dashboard'
 import type { HealthStatus } from '../../types/document'
 
@@ -10,6 +11,10 @@ interface ClassroomNavProps {
   documentCount: number
   health: HealthStatus | null
   healthError: string
+  currentUser?: UserProfile | null
+  authRequired?: boolean
+  onOpenAuth?: () => void
+  onSignOut?: () => void
   onSelectView: (view: AppView) => void
 }
 
@@ -20,6 +25,10 @@ export function ClassroomNav({
   documentCount,
   health,
   healthError,
+  currentUser = null,
+  authRequired = false,
+  onOpenAuth,
+  onSignOut,
   onSelectView,
 }: ClassroomNavProps) {
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -118,6 +127,38 @@ export function ClassroomNav({
         </nav>
 
         <div className="flex items-center gap-2.5">
+          {currentUser ? (
+            <div className="hidden items-center gap-1.5 rounded-full border border-[#e3ddd0] bg-[#fcfbf7] px-2.5 py-1 text-xs text-[#2d3b31] sm:inline-flex">
+              <User className="h-3.5 w-3.5 text-[#436b4f]" />
+              <span className="max-w-[120px] truncate font-medium">
+                {currentUser.display_name || currentUser.email}
+              </span>
+              {onSignOut && (
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  aria-label="Sign out"
+                  title="Sign out"
+                  className="cursor-pointer rounded-full p-1 text-[#787c70] hover:bg-[#efece3] hover:text-[#1f241d]"
+                >
+                  <LogOut className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          ) : (
+            onOpenAuth &&
+            !authRequired && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="hidden cursor-pointer items-center gap-1.5 rounded-full border border-[#ded8ca] bg-[#fcfbf7] px-3 py-1.5 text-xs font-medium text-[#3c4036] hover:border-[#2d3b31] sm:inline-flex"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>Sign in</span>
+              </button>
+            )
+          )}
+
           <div
             className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-[#e3ddd0] bg-[#fcfbf7] px-3 py-1.5 font-mono text-[11px] text-[#5e6257]"
             title={healthError || 'Connected to FastAPI and SQLite backend'}
@@ -181,6 +222,40 @@ export function ClassroomNav({
                 </button>
               )
             })}
+            {currentUser ? (
+              <div className="mt-2 flex items-center justify-between border-t border-[#e5dfd2] pt-2.5 text-xs text-[#2d3b31]">
+                <span className="truncate font-medium">
+                  Signed in as {currentUser.display_name || currentUser.email}
+                </span>
+                {onSignOut && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false)
+                      onSignOut()
+                    }}
+                    className="cursor-pointer rounded-lg border border-[#ded8ca] bg-white px-2.5 py-1 text-xs"
+                  >
+                    Sign out
+                  </button>
+                )}
+              </div>
+            ) : (
+              onOpenAuth &&
+              !authRequired && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false)
+                    onOpenAuth()
+                  }}
+                  className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#ded8ca] bg-white px-3.5 py-2 text-xs font-medium text-[#2d3b31]"
+                >
+                  <LogIn className="h-3.5 w-3.5" />
+                  <span>Sign in or Create Account</span>
+                </button>
+              )
+            )}
           </div>
         </nav>
       )}

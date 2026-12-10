@@ -2,7 +2,14 @@
 
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import get_quiz_service
+from app.api.dependencies import (
+    enforce_request_ownership,
+    get_access_service,
+    get_current_owner_id,
+    get_quiz_service,
+    limit_generation_requests,
+)
+from app.services.access_service import AccessControlService
 from app.models.quiz import (
     DocumentQuizAnalyticsResponse,
     QuizAttemptDetailResponse,
@@ -18,15 +25,22 @@ from app.models.quiz import (
 )
 from app.services.quiz_service import QuizService
 
-router = APIRouter(tags=["quizzes"])
+router = APIRouter(tags=["quizzes"], dependencies=[Depends(enforce_request_ownership)])
 
 
-@router.post("/quizzes/generate", response_model=QuizDetailResponse)
+@router.post(
+    "/quizzes/generate",
+    response_model=QuizDetailResponse,
+    dependencies=[Depends(limit_generation_requests)],
+)
 async def generate_quiz(
     payload: QuizGenerateRequest,
+    owner_id: str = Depends(get_current_owner_id),
+    access: AccessControlService = Depends(get_access_service),
     service: QuizService = Depends(get_quiz_service),
 ) -> QuizDetailResponse:
     """Generate (or reuse cached) source-grounded quiz using bounded retrieval."""
+    access.require_document_owner(payload.document_id, owner_id)
     return await service.generate_quiz(payload)
 
 

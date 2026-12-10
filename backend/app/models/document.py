@@ -133,10 +133,31 @@ class DocumentDeleteResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    """Service health check payload."""
+    """Service liveness check payload."""
 
     status: Literal["ok"]
     app: str
     version: str
     database: Literal["ok"]
     max_upload_mb: int = Field(default=30, ge=1)
+
+
+class ReadinessDependencyStatus(BaseModel):
+    """Availability status of an individual core or external dependency."""
+
+    status: Literal["ok", "degraded", "unavailable"]
+    detail: str
+
+
+class ReadinessResponse(BaseModel):
+    """Operational readiness telemetry distinguishing core API readiness from external providers."""
+
+    status: Literal["ready", "degraded", "unavailable"]
+    app: str
+    version: str
+    environment: str
+    auth_required: bool
+    database: ReadinessDependencyStatus
+    storage: ReadinessDependencyStatus
+    ai_provider: ReadinessDependencyStatus
+    tts_provider: ReadinessDependencyStatus

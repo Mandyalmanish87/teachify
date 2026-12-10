@@ -45,11 +45,13 @@ class StudyRecordsService:
         search: str = "",
         sort: SavedLessonSort = "newest",
         document_id: str | None = None,
+        owner_id: str | None = None,
     ) -> list[SavedLessonRecord]:
         return self.repository.list_saved_lessons(
             search=search,
             sort=sort,
             document_id=document_id,
+            owner_id=owner_id,
         )
 
     def remove_saved_lesson(self, saved_id: str) -> dict:
@@ -89,11 +91,13 @@ class StudyRecordsService:
         search: str = "",
         lesson_id: str | None = None,
         document_id: str | None = None,
+        owner_id: str | None = None,
     ) -> list[LessonNoteRecord]:
         return self.repository.list_notes(
             search=search,
             lesson_id=lesson_id,
             document_id=document_id,
+            owner_id=owner_id,
         )
 
     def update_note(
@@ -134,10 +138,20 @@ class StudyRecordsService:
         )
 
     def list_history(
-        self, *, document_id: str | None = None, limit: int = 30
+        self,
+        *,
+        document_id: str | None = None,
+        limit: int = 30,
+        owner_id: str | None = None,
     ) -> list[LessonHistoryRecord]:
-        return self.repository.list_history(document_id=document_id, limit=limit)
+        return self.repository.list_history(
+            document_id=document_id, limit=limit, owner_id=owner_id
+        )
 
-    def clear_history(self, *, document_id: str | None = None) -> dict:
-        removed = self.repository.clear_history(document_id=document_id)
+    def clear_history(
+        self, *, document_id: str | None = None, owner_id: str | None = None
+    ) -> dict:
+        removed = self.repository.clear_history(
+            document_id=document_id, owner_id=owner_id
+        )
         return {"cleared": True, "deleted_count": removed}

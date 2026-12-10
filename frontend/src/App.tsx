@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { fetchAuthStatusSafe, logoutAccount } from './api/auth'
 import { ApiError } from './api/client'
 import { fetchWorkspaceSnapshot } from './api/dashboard'
 import {
@@ -36,11 +37,13 @@ import {
   getLessonGenerationStatus,
   listDocumentLessons,
 } from './api/lessons'
+import { AuthPanel } from './components/Auth/AuthPanel'
 import { ClassroomView, type ClassroomSubTab } from './components/Classroom/ClassroomView'
 import { curriculumLessonToClassroomPlan } from './components/Curriculum/curriculumToClassroom'
 import { HomeView } from './components/Home/HomeView'
 import { ClassroomNav } from './components/Layout/ClassroomNav'
 import { LibraryView } from './components/Library/LibraryView'
+import type { AuthStatusResponse } from './types/auth'
 import type {
   AppView,
   ComposerMode,
@@ -163,6 +166,8 @@ export default function App() {
 
   const [health, setHealth] = useState<HealthStatus | null>(null)
   const [healthError, setHealthError] = useState('')
+  const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null)
+  const [authModalOpen, setAuthModalOpen] = useState(false)
   const [activeDocument, setActiveDocument] = useState<DocumentDetail | null>(null)
   const [loadingDetail, setLoadingDetail] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -390,10 +395,51 @@ export default function App() {
 
   useEffect(() => {
     void (async () => {
-      await refreshHealth()
-      await Promise.all([refreshWorkspace(), refreshStudyRecords()])
+      const [, auth] = await Promise.all([refreshHealth(), fetchAuthStatusSafe()])
+      setAuthStatus(auth)
+      if (!auth?.auth_required || auth.authenticated) {
+        await Promise.all([refreshWorkspace(), refreshStudyRecords()])
+      } else {
+        setWorkspaceLoading(false)
+        setRecordsLoading(false)
+      }
     })()
   }, [refreshHealth, refreshWorkspace, refreshStudyRecords])
+
+  const handleAuthenticated = useCallback(
+    async (session: { auth_required: boolean; user: AuthStatusResponse['user'] }) => {
+      setAuthStatus({
+        auth_required: session.auth_required,
+        authenticated: true,
+        environment: authStatus?.environment ?? 'development',
+        user: session.user,
+      })
+      setAuthModalOpen(false)
+      setActiveDocument(null)
+      setActiveLesson(null)
+      setLessons([])
+      await Promise.all([refreshWorkspace(), refreshStudyRecords()])
+    },
+    [authStatus?.environment, refreshStudyRecords, refreshWorkspace],
+  )
+
+  const handleSignOut = useCallback(async () => {
+    await logoutAccount().catch(() => undefined)
+    setAuthStatus((prev) =>
+      prev ? { ...prev, authenticated: false, user: null } : prev,
+    )
+    setActiveDocument(null)
+    setActiveLesson(null)
+    setLessons([])
+    setSavedLessons([])
+    setAllNotes([])
+    setLessonHistory([])
+    setWorkspaceDocuments([])
+    setActiveView('explore')
+    if (!authStatus?.auth_required) {
+      await Promise.all([refreshWorkspace(), refreshStudyRecords()])
+    }
+  }, [authStatus?.auth_required, refreshStudyRecords, refreshWorkspace])
 
   useEffect(() => {
     if (!generatingLesson || !activeDocument) return
@@ -896,6 +942,8 @@ export default function App() {
     ? activeDocument.metadata.title || activeDocument.filename
     : undefined
 
+  const authGateActive = Boolean(authStatus?.auth_required && !authStatus.authenticated)
+
   return (
     <div className="paper-grid-bg flex min-h-screen flex-col text-[#1f241d]">
       <ClassroomNav
@@ -905,10 +953,21 @@ export default function App() {
         documentCount={workspaceDocuments.length}
         health={health}
         healthError={healthError}
+        currentUser={authStatus?.user ?? null}
+        authRequired={Boolean(authStatus?.auth_required)}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        onSignOut={() => void handleSignOut()}
         onSelectView={setActiveView}
       />
 
       <main className="mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 sm:px-6 lg:px-10">
+        {authGateActive ? (
+          <AuthPanel
+            mode="gate"
+            onAuthenticated={(session) => void handleAuthenticated(session)}
+          />
+        ) : (
+          <>
         {activeView === 'explore' && (
           <HomeView
             documents={workspaceDocuments}
@@ -1068,7 +1127,17 @@ export default function App() {
             onDeleteDocument={(docId) => void handleDeleteDocument(docId)}
           />
         )}
+          </>
+        )}
       </main>
+
+      {authModalOpen && (
+        <AuthPanel
+          mode="modal"
+          onAuthenticated={(session) => void handleAuthenticated(session)}
+          onClose={() => setAuthModalOpen(false)}
+        />
+      )}
 
       <footer className="border-t border-[#e5dfd2] px-4 py-5 font-mono text-[10px] tracking-[0.1em] text-[#7a7e72] sm:px-6 lg:px-10">
         <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-2">

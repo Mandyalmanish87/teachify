@@ -2,7 +2,14 @@
 
 from fastapi import APIRouter, Body, Depends, status
 
-from app.api.dependencies import get_conversation_tutor_service
+from app.api.dependencies import (
+    enforce_request_ownership,
+    get_access_service,
+    get_conversation_tutor_service,
+    get_current_owner_id,
+    limit_generation_requests,
+)
+from app.services.access_service import AccessControlService
 from app.models.conversation import (
     ConversationCreateRequest,
     ConversationDeleteResponse,
@@ -15,7 +22,7 @@ from app.models.conversation import (
 from app.models.qa import TeachingMode
 from app.services.conversation_service import ConversationTutorService
 
-router = APIRouter(tags=["conversations"])
+router = APIRouter(tags=["conversations"], dependencies=[Depends(enforce_request_ownership)])
 
 
 @router.post(
@@ -25,9 +32,12 @@ router = APIRouter(tags=["conversations"])
 )
 def create_conversation(
     payload: ConversationCreateRequest,
+    owner_id: str = Depends(get_current_owner_id),
+    access: AccessControlService = Depends(get_access_service),
     service: ConversationTutorService = Depends(get_conversation_tutor_service),
 ) -> ConversationDetail:
     """Create a persistent tutoring conversation linked to a document and optional lesson/topic."""
+    access.require_document_owner(payload.document_id, owner_id)
     return service.create_conversation(payload)
 
 
@@ -55,6 +65,7 @@ def get_conversation(
 @router.post(
     "/conversations/{conversation_id}/messages",
     response_model=ConversationTurnResponse,
+    dependencies=[Depends(limit_generation_requests)],
 )
 async def send_conversation_message(
     conversation_id: str,
@@ -87,6 +98,7 @@ def delete_conversation(
 @router.post(
     "/conversations/{conversation_id}/regenerate",
     response_model=ConversationTurnResponse,
+    dependencies=[Depends(limit_generation_requests)],
 )
 async def regenerate_last_conversation_response(
     conversation_id: str,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 
-from app.api.dependencies import get_sync_timeline_service
+from app.api.dependencies import enforce_request_ownership, get_sync_timeline_service
 from app.models.timeline import (
     LectureTimelineBundleResponse,
     SyncProgressState,
@@ -14,7 +14,7 @@ from app.models.timeline import (
 )
 from app.services.sync_timeline_service import SyncTimelineService
 
-router = APIRouter(tags=["timelines"])
+router = APIRouter(tags=["timelines"], dependencies=[Depends(enforce_request_ownership)])
 
 
 @router.post(

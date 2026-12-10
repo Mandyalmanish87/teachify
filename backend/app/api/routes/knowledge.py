@@ -2,7 +2,11 @@
 
 from fastapi import APIRouter, Body, Depends, Query
 
-from app.api.dependencies import get_document_understanding_service
+from app.api.dependencies import (
+    enforce_request_ownership,
+    get_document_understanding_service,
+    limit_generation_requests,
+)
 from app.models.knowledge import (
     DocumentKnowledgeResponse,
     KnowledgeChapter,
@@ -14,12 +18,13 @@ from app.models.knowledge import (
 )
 from app.services.document_understanding import DocumentUnderstandingService
 
-router = APIRouter(tags=["knowledge"])
+router = APIRouter(tags=["knowledge"], dependencies=[Depends(enforce_request_ownership)])
 
 
 @router.post(
     "/documents/{document_id}/understand",
     response_model=DocumentKnowledgeResponse,
+    dependencies=[Depends(limit_generation_requests)],
 )
 async def understand_document(
     document_id: str,
@@ -41,6 +46,7 @@ async def understand_document(
 @router.post(
     "/documents/{document_id}/understanding/retry",
     response_model=DocumentKnowledgeResponse,
+    dependencies=[Depends(limit_generation_requests)],
 )
 async def retry_document_understanding(
     document_id: str,

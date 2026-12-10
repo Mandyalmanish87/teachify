@@ -2,7 +2,11 @@
 
 from fastapi import APIRouter, Body, Depends, Query, Response, status
 
-from app.api.dependencies import get_curriculum_planner_service
+from app.api.dependencies import (
+    enforce_request_ownership,
+    get_curriculum_planner_service,
+    limit_generation_requests,
+)
 from app.models.curriculum import (
     Curriculum,
     CurriculumGenerateRequest,
@@ -13,10 +17,14 @@ from app.models.curriculum import (
 )
 from app.services.curriculum_planner import CurriculumPlannerService
 
-router = APIRouter(tags=["curricula"])
+router = APIRouter(tags=["curricula"], dependencies=[Depends(enforce_request_ownership)])
 
 
-@router.post("/documents/{document_id}/curriculum", response_model=Curriculum)
+@router.post(
+    "/documents/{document_id}/curriculum",
+    response_model=Curriculum,
+    dependencies=[Depends(limit_generation_requests)],
+)
 async def generate_document_curriculum(
     document_id: str,
     response: Response,
@@ -93,7 +101,11 @@ def get_curriculum_lesson(
     return service.get_lesson_detail(curriculum_id=curriculum_id, lesson_id=lesson_id)
 
 
-@router.post("/curricula/{curriculum_id}/regenerate", response_model=Curriculum)
+@router.post(
+    "/curricula/{curriculum_id}/regenerate",
+    response_model=Curriculum,
+    dependencies=[Depends(limit_generation_requests)],
+)
 async def regenerate_curriculum(
     curriculum_id: str,
     preferences: CurriculumPreferences | None = Body(default=None),

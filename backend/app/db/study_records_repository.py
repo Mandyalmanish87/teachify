@@ -161,22 +161,26 @@ class StudyRecordsRepository:
         search: str = "",
         sort: SavedLessonSort = "newest",
         document_id: str | None = None,
+        owner_id: str | None = None,
     ) -> list[SavedLessonRecord]:
         order_sql = {
-            "newest": "saved_at DESC",
-            "oldest": "saved_at ASC",
-            "title": "LOWER(lesson_title) ASC, saved_at DESC",
-        }.get(sort, "saved_at DESC")
+            "newest": "sl.saved_at DESC",
+            "oldest": "sl.saved_at ASC",
+            "title": "LOWER(sl.lesson_title) ASC, sl.saved_at DESC",
+        }.get(sort, "sl.saved_at DESC")
 
         clauses: list[str] = []
         params: list[Any] = []
+        if owner_id is not None:
+            clauses.append("d.owner_id = ?")
+            params.append(owner_id)
         if document_id:
-            clauses.append("document_id = ?")
+            clauses.append("sl.document_id = ?")
             params.append(document_id)
         q = search.strip().lower()
         if q:
             clauses.append(
-                "(LOWER(lesson_title) LIKE ? OR LOWER(document_title) LIKE ? OR LOWER(subject) LIKE ?)"
+                "(LOWER(sl.lesson_title) LIKE ? OR LOWER(sl.document_title) LIKE ? OR LOWER(sl.subject) LIKE ?)"
             )
             like = f"%{q}%"
             params.extend([like, like, like])
@@ -184,7 +188,13 @@ class StudyRecordsRepository:
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with get_connection(self.db_path) as conn:
             rows = conn.execute(
-                f"SELECT * FROM saved_lessons {where_sql} ORDER BY {order_sql}",
+                f"""
+                SELECT sl.*
+                FROM saved_lessons sl
+                JOIN documents d ON d.id = sl.document_id
+                {where_sql}
+                ORDER BY {order_sql}
+                """,
                 params,
             ).fetchall()
             return [self._row_to_saved_lesson(r, already_saved=False) for r in rows]
@@ -262,19 +272,23 @@ class StudyRecordsRepository:
         lesson_id: str | None = None,
         document_id: str | None = None,
         search: str = "",
+        owner_id: str | None = None,
     ) -> list[LessonNoteRecord]:
         clauses: list[str] = []
         params: list[Any] = []
+        if owner_id is not None:
+            clauses.append("d.owner_id = ?")
+            params.append(owner_id)
         if lesson_id:
-            clauses.append("lesson_id = ?")
+            clauses.append("ln.lesson_id = ?")
             params.append(lesson_id)
         if document_id:
-            clauses.append("document_id = ?")
+            clauses.append("ln.document_id = ?")
             params.append(document_id)
         q = search.strip().lower()
         if q:
             clauses.append(
-                "(LOWER(title) LIKE ? OR LOWER(body) LIKE ? OR LOWER(lesson_title) LIKE ? OR LOWER(document_title) LIKE ?)"
+                "(LOWER(ln.title) LIKE ? OR LOWER(ln.body) LIKE ? OR LOWER(ln.lesson_title) LIKE ? OR LOWER(ln.document_title) LIKE ?)"
             )
             like = f"%{q}%"
             params.extend([like, like, like, like])
@@ -282,7 +296,13 @@ class StudyRecordsRepository:
         where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with get_connection(self.db_path) as conn:
             rows = conn.execute(
-                f"SELECT * FROM lesson_notes {where_sql} ORDER BY updated_at DESC, created_at DESC",
+                f"""
+                SELECT ln.*
+                FROM lesson_notes ln
+                JOIN documents d ON d.id = ln.document_id
+                {where_sql}
+                ORDER BY ln.updated_at DESC, ln.created_at DESC
+                """,
                 params,
             ).fetchall()
             return [self._row_to_note(r) for r in rows]
@@ -403,37 +423,55 @@ class StudyRecordsRepository:
             return self._row_to_history(row)
 
     def list_history(
-        self, *, document_id: str | None = None, limit: int = 30
+        self, *, document_id: str | None = None, limit: int = 30, owner_id: str | None = None
     ) -> list[LessonHistoryRecord]:
         safe_limit = max(1, min(100, int(limit)))
+        clauses: list[str] = []
+        params: list[Any] = []
+        if owner_id is not None:
+            clauses.append("d.owner_id = ?")
+            params.append(owner_id)
+        if document_id:
+            clauses.append("lh.document_id = ?")
+            params.append(document_id)
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        params.append(safe_limit)
         with get_connection(self.db_path) as conn:
-            if document_id:
-                rows = conn.execute(
-                    """
-                    SELECT * FROM lesson_history
-                    WHERE document_id = ?
-                    ORDER BY last_accessed_at DESC
-                    LIMIT ?
-                    """,
-                    (document_id, safe_limit),
-                ).fetchall()
-            else:
-                rows = conn.execute(
-                    """
-                    SELECT * FROM lesson_history
-                    ORDER BY last_accessed_at DESC
-                    LIMIT ?
-                    """,
-                    (safe_limit,),
-                ).fetchall()
+            rows = conn.execute(
+                f"""
+                SELECT lh.*
+                FROM lesson_history lh
+                JOIN documents d ON d.id = lh.document_id
+                {where_sql}
+                ORDER BY lh.last_accessed_at DESC
+                LIMIT ?
+                """,
+                params,
+            ).fetchall()
             return [self._row_to_history(r) for r in rows]
 
-    def clear_history(self, *, document_id: str | None = None) -> int:
+    def clear_history(self, *, document_id: str | None = None, owner_id: str | None = None) -> int:
         with get_connection(self.db_path) as conn:
-            if document_id:
+            if document_id and owner_id is not None:
+                cursor = conn.execute(
+                    """
+                    DELETE FROM lesson_history
+                    WHERE document_id = ? AND document_id IN (SELECT id FROM documents WHERE owner_id = ?)
+                    """,
+                    (document_id, owner_id),
+                )
+            elif document_id:
                 cursor = conn.execute(
                     "DELETE FROM lesson_history WHERE document_id = ?",
                     (document_id,),
+                )
+            elif owner_id is not None:
+                cursor = conn.execute(
+                    """
+                    DELETE FROM lesson_history
+                    WHERE document_id IN (SELECT id FROM documents WHERE owner_id = ?)
+                    """,
+                    (owner_id,),
                 )
             else:
                 cursor = conn.execute("DELETE FROM lesson_history")

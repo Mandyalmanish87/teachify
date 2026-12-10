@@ -1,8 +1,11 @@
 """FastAPI dependency providers."""
 
-from fastapi import Request
+from fastapi import Depends, Request
 
 from app.core.config import Settings
+from app.core.exceptions import AuthenticationRequiredError, RateLimitExceededError
+from app.core.security import InMemoryRateLimiter
+from app.db.auth_repository import AuthRepository
 from app.db.audio_repository import AudioRepository
 from app.db.conversation_repository import ConversationRepository
 from app.db.timeline_repository import TimelineRepository
@@ -15,7 +18,9 @@ from app.db.lesson_repository import LessonRepository
 from app.db.quiz_repository import QuizRepository
 from app.db.study_records_repository import StudyRecordsRepository
 from app.db.whiteboard_repository import WhiteboardRepository
+from app.services.access_service import AccessControlService, LOCAL_OWNER_ID
 from app.services.audio_service import AudioService
+from app.services.auth_service import AuthService
 from app.services.conversation_service import ConversationTutorService
 from app.services.sync_timeline_service import SyncTimelineService
 from app.services.curriculum_planner import CurriculumPlannerService
@@ -158,3 +163,151 @@ def get_study_records_repository(request: Request) -> StudyRecordsRepository:
 def get_study_records_service(request: Request) -> StudyRecordsService:
     """Return the Day 17 saved lessons, notes, and history service."""
     return request.app.state.study_records_service
+
+
+def get_auth_repository(request: Request) -> AuthRepository:
+    """Return the Day 19 users & sessions SQLite repository."""
+    return request.app.state.auth_repository
+
+
+def get_auth_service(request: Request) -> AuthService:
+    """Return the Day 19 authentication & session service."""
+    return request.app.state.auth_service
+
+
+def get_access_service(request: Request) -> AccessControlService:
+    """Return the Day 19 centralized resource ownership enforcement service."""
+    return request.app.state.access_control_service
+
+
+def get_rate_limiter(request: Request) -> InMemoryRateLimiter:
+    """Return the shared sliding-window rate limiter."""
+    return request.app.state.rate_limiter
+
+
+def extract_raw_token(request: Request, settings: Settings) -> str | None:
+    """Read opaque session token cleanly from Authorization Bearer header or HttpOnly cookie."""
+    auth_header = (request.headers.get("authorization") or "").strip()
+    if auth_header.lower().startswith("bearer "):
+        token = auth_header[7:].strip()
+        if token:
+            return token
+    cookie_token = (request.cookies.get(settings.session_cookie_name) or "").strip()
+    return cookie_token or None
+
+
+def get_current_owner_id(
+    request: Request,
+    settings: Settings = Depends(get_app_settings),
+    auth_service: AuthService = Depends(get_auth_service),
+) -> str:
+    """Resolve authenticated user ID or safe local-dev workspace ID; enforce 401 on auth failure."""
+    raw_token = extract_raw_token(request, settings)
+    if raw_token is not None:
+        user = auth_service.authenticate_token(raw_token)
+        if user is None:
+            raise AuthenticationRequiredError("Session expired or invalid. Please sign in again.")
+        return user.id
+    if settings.auth_required:
+        raise AuthenticationRequiredError()
+    return LOCAL_OWNER_ID
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for", "").strip()
+    if forwarded:
+        return forwarded.split(",")[0].strip() or "unknown"
+    return request.client.host if request.client else "unknown"
+
+
+def limit_auth_requests(
+    request: Request,
+    settings: Settings = Depends(get_app_settings),
+    limiter: InMemoryRateLimiter = Depends(get_rate_limiter),
+) -> None:
+    """Protect registration and sign-in routes from credential brute forcing."""
+    if not settings.rate_limit_enabled:
+        return
+    decision = limiter.check_and_consume(
+        f"auth:{_client_ip(request)}",
+        settings.rate_limit_auth_per_minute,
+    )
+    if not decision.allowed:
+        raise RateLimitExceededError(decision.retry_after_seconds)
+
+
+def limit_generation_requests(
+    request: Request,
+    owner_id: str = Depends(get_current_owner_id),
+    settings: Settings = Depends(get_app_settings),
+    limiter: InMemoryRateLimiter = Depends(get_rate_limiter),
+) -> None:
+    """Rate-limit expensive AI generation, TTS synthesis, quiz generation, and PDF processing."""
+    if not settings.rate_limit_enabled:
+        return
+    decision = limiter.check_and_consume(
+        f"gen:{owner_id}:{_client_ip(request)}",
+        settings.rate_limit_generation_per_minute,
+    )
+    if not decision.allowed:
+        raise RateLimitExceededError(decision.retry_after_seconds)
+
+
+def enforce_request_ownership(
+    request: Request,
+    owner_id: str = Depends(get_current_owner_id),
+    access: AccessControlService = Depends(get_access_service),
+) -> str:
+    """Authenticate caller and verify ownership across path and query resource identifiers."""
+    path_params = request.path_params
+    query_params = request.query_params
+
+    doc_id = path_params.get("document_id") or query_params.get("document_id")
+    if isinstance(doc_id, str) and doc_id.strip():
+        access.require_document_owner(doc_id.strip(), owner_id)
+
+    curriculum_id = path_params.get("curriculum_id")
+    if isinstance(curriculum_id, str) and curriculum_id.strip():
+        access.require_curriculum_owner(curriculum_id.strip(), owner_id)
+
+    lesson_id = path_params.get("lesson_id") or query_params.get("lesson_id")
+    if isinstance(lesson_id, str) and lesson_id.strip():
+        access.require_any_lesson_owner(lesson_id.strip(), owner_id)
+
+    topic_id = path_params.get("topic_id")
+    if isinstance(topic_id, str) and topic_id.strip():
+        access.require_topic_owner(topic_id.strip(), owner_id)
+
+    conversation_id = path_params.get("conversation_id")
+    if isinstance(conversation_id, str) and conversation_id.strip():
+        access.require_conversation_owner(conversation_id.strip(), owner_id)
+
+    lecture_id = path_params.get("lecture_id")
+    if isinstance(lecture_id, str) and lecture_id.strip():
+        access.require_lecture_owner(lecture_id.strip(), owner_id)
+
+    audio_id = path_params.get("audio_id")
+    if isinstance(audio_id, str) and audio_id.strip():
+        access.require_audio_owner(audio_id.strip(), owner_id)
+
+    job_id = path_params.get("job_id")
+    if isinstance(job_id, str) and job_id.strip():
+        access.require_audio_job_owner(job_id.strip(), owner_id)
+
+    quiz_id = path_params.get("quiz_id")
+    if isinstance(quiz_id, str) and quiz_id.strip():
+        access.require_quiz_owner(quiz_id.strip(), owner_id)
+
+    attempt_id = path_params.get("attempt_id")
+    if isinstance(attempt_id, str) and attempt_id.strip():
+        access.require_attempt_owner(attempt_id.strip(), owner_id)
+
+    saved_id = path_params.get("saved_id")
+    if isinstance(saved_id, str) and saved_id.strip():
+        access.require_saved_lesson_owner(saved_id.strip(), owner_id)
+
+    note_id = path_params.get("note_id")
+    if isinstance(note_id, str) and note_id.strip():
+        access.require_note_owner(note_id.strip(), owner_id)
+
+    return owner_id

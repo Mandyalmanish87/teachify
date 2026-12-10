@@ -20,10 +20,21 @@ class Settings(BaseSettings):
     app_name: str = Field(default="AI Learning Studio")
     app_version: str = Field(default="0.2.0")
     environment: str = Field(default="development")
+    log_level: str = Field(default="INFO")
     storage_dir: Path = Field(default=BACKEND_ROOT / "storage")
     database_path: Path = Field(default=BACKEND_ROOT / "storage" / "learning_studio.db")
     max_upload_mb: int = Field(default=30, ge=1, le=200)
+    max_json_body_mb: int = Field(default=2, ge=1, le=20)
     cors_origins: str = Field(default="http://localhost:5173,http://127.0.0.1:5173")
+
+    # Authentication & rate limiting
+    auth_required: bool = Field(default=False)
+    session_ttl_hours: int = Field(default=168, ge=1, le=720)
+    session_cookie_name: str = Field(default="ais_session", min_length=3, max_length=64)
+    session_cookie_secure: bool = Field(default=False)
+    rate_limit_enabled: bool = Field(default=True)
+    rate_limit_auth_per_minute: int = Field(default=20, ge=1, le=1000)
+    rate_limit_generation_per_minute: int = Field(default=30, ge=1, le=1000)
 
     # Provider-independent AI configuration (backend-only)
     ai_provider: str = Field(default="gemini")
@@ -65,6 +76,32 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def max_json_body_bytes(self) -> int:
+        return self.max_json_body_mb * 1024 * 1024
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() == "production"
+
+    @property
+    def effective_cookie_secure(self) -> bool:
+        return self.session_cookie_secure or self.is_production
+
+    def validate_production_config(self) -> None:
+        """Fail fast at startup if production configuration violates security invariants."""
+        if not self.is_production:
+            return
+        if not self.auth_required:
+            raise ValueError(
+                "Production deployments must enable AUTH_REQUIRED=true to protect user workspaces."
+            )
+        origins = self.cors_origin_list
+        if not origins or any(origin == "*" for origin in origins):
+            raise ValueError(
+                "CORS_ORIGINS must specify explicit allowed origins (never '*') in production."
+            )
 
     @property
     def cors_origin_list(self) -> list[str]:

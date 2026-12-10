@@ -846,13 +846,37 @@ CREATE INDEX IF NOT EXISTS idx_lesson_notes_doc
 
 CREATE INDEX IF NOT EXISTS idx_lesson_history_last_accessed
     ON lesson_history(last_accessed_at DESC);
+
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    display_name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT,
+    user_agent TEXT NOT NULL DEFAULT ''
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user
+    ON user_sessions(user_id, expires_at DESC);
 """
 
 
 def _connect(db_path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(str(db_path), check_same_thread=False)
+    conn = sqlite3.connect(str(db_path), timeout=10.0, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA busy_timeout = 10000;")
+    conn.execute("PRAGMA synchronous = NORMAL;")
     return conn
 
 
@@ -926,6 +950,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
     audio_cols = _table_columns(conn, "audio_assets")
     if audio_cols and "boundaries_json" not in audio_cols:
         conn.execute("ALTER TABLE audio_assets ADD COLUMN boundaries_json TEXT NOT NULL DEFAULT '[]'")
+
+    if "owner_id" not in doc_cols:
+        conn.execute("ALTER TABLE documents ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local'")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_documents_owner ON documents(owner_id, created_at DESC)")
 
 
 def init_db(db_path: Path) -> None:

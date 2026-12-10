@@ -9,7 +9,11 @@ from typing import Iterator
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from app.api.dependencies import get_audio_service
+from app.api.dependencies import (
+    enforce_request_ownership,
+    get_audio_service,
+    limit_generation_requests,
+)
 from app.models.audio import (
     AudioCapabilitiesResponse,
     AudioGenerationJobStatus,
@@ -22,7 +26,7 @@ from app.models.audio import (
 from app.providers.tts_base import NarrationStyle
 from app.services.audio_service import AudioService
 
-router = APIRouter(tags=["audio"])
+router = APIRouter(tags=["audio"], dependencies=[Depends(enforce_request_ownership)])
 
 _RANGE_HEADER_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
 
@@ -50,6 +54,7 @@ async def get_audio_capabilities(
 @router.post(
     "/lectures/{lecture_id}/segments/{segment_id}/audio/generate",
     response_model=SegmentAudioMetadata,
+    dependencies=[Depends(limit_generation_requests)],
 )
 async def generate_segment_audio(
     lecture_id: str,
@@ -69,6 +74,7 @@ async def generate_segment_audio(
 @router.post(
     "/lectures/{lecture_id}/audio/generate",
     response_model=AudioGenerationJobStatus,
+    dependencies=[Depends(limit_generation_requests)],
 )
 async def generate_lecture_audio(
     lecture_id: str,

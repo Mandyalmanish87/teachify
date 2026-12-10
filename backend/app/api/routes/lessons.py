@@ -2,7 +2,14 @@
 
 from fastapi import APIRouter, Depends, Response, status
 
-from app.api.dependencies import get_lesson_planner_service
+from app.api.dependencies import (
+    enforce_request_ownership,
+    get_access_service,
+    get_current_owner_id,
+    get_lesson_planner_service,
+    limit_generation_requests,
+)
+from app.services.access_service import AccessControlService
 from app.models.lesson import (
     LessonGenerateRequest,
     LessonGenerationStatus,
@@ -11,16 +18,23 @@ from app.models.lesson import (
 )
 from app.services.lesson_planner import LessonPlannerService
 
-router = APIRouter(tags=["lessons"])
+router = APIRouter(tags=["lessons"], dependencies=[Depends(enforce_request_ownership)])
 
 
-@router.post("/lessons/generate", response_model=LessonPlan)
+@router.post(
+    "/lessons/generate",
+    response_model=LessonPlan,
+    dependencies=[Depends(limit_generation_requests)],
+)
 async def generate_lesson(
     payload: LessonGenerateRequest,
     response: Response,
+    owner_id: str = Depends(get_current_owner_id),
+    access: AccessControlService = Depends(get_access_service),
     service: LessonPlannerService = Depends(get_lesson_planner_service),
 ) -> LessonPlan:
     """Generate and persist a source-grounded AI lesson plan for an uploaded document."""
+    access.require_document_owner(payload.document_id, owner_id)
     plan = await service.generate_lesson(payload)
     response.status_code = (
         status.HTTP_200_OK if plan.generation_metadata.reused_cached else status.HTTP_201_CREATED

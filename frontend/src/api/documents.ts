@@ -90,6 +90,7 @@ export function uploadDocument(
   return new Promise<DocumentDetail>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', `${API_BASE}/api/documents/upload`)
+    xhr.withCredentials = true
 
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && event.total > 0) {

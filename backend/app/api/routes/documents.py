@@ -2,7 +2,13 @@
 
 from fastapi import APIRouter, Body, Depends, File, Query, UploadFile, status
 
-from app.api.dependencies import get_document_service, get_evidence_repository
+from app.api.dependencies import (
+    enforce_request_ownership,
+    get_current_owner_id,
+    get_document_service,
+    get_evidence_repository,
+    limit_generation_requests,
+)
 from app.db.evidence_repository import EvidenceRepository
 from app.models.document import (
     DocumentDeleteResponse,
@@ -17,24 +23,35 @@ from app.models.document import (
 from app.models.evidence import DocumentEvidenceIndexInfo, DocumentEvidenceResponse
 from app.services.document_service import DocumentService
 
-router = APIRouter(prefix="/documents", tags=["documents"])
+router = APIRouter(
+    prefix="/documents",
+    tags=["documents"],
+    dependencies=[Depends(enforce_request_ownership)],
+)
 
 
-@router.post("/upload", response_model=DocumentDetail, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/upload",
+    response_model=DocumentDetail,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(limit_generation_requests)],
+)
 async def upload_document(
     file: UploadFile = File(...),
+    owner_id: str = Depends(get_current_owner_id),
     service: DocumentService = Depends(get_document_service),
 ) -> DocumentDetail:
     """Upload a PDF, extract pages and headings, and persist to SQLite."""
-    return await service.ingest_upload(file)
+    return await service.ingest_upload(file, owner_id=owner_id)
 
 
 @router.get("", response_model=list[DocumentSummary])
 def list_documents(
+    owner_id: str = Depends(get_current_owner_id),
     service: DocumentService = Depends(get_document_service),
 ) -> list[DocumentSummary]:
     """List uploaded documents without returning full extracted page bodies."""
-    return service.list_documents()
+    return service.list_documents(owner_id=owner_id)
 
 
 @router.get("/{document_id}", response_model=DocumentDetail)
@@ -55,7 +72,11 @@ def get_document_extraction(
     return service.get_extraction_info(document_id)
 
 
-@router.post("/{document_id}/extract", response_model=DocumentExtractionInfo)
+@router.post(
+    "/{document_id}/extract",
+    response_model=DocumentExtractionInfo,
+    dependencies=[Depends(limit_generation_requests)],
+)
 def extract_document(
     document_id: str,
     payload: DocumentExtractRequest | None = Body(default=None),

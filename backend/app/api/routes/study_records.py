@@ -2,7 +2,13 @@
 
 from fastapi import APIRouter, Depends, Query
 
-from app.api.dependencies import get_study_records_service
+from app.api.dependencies import (
+    enforce_request_ownership,
+    get_access_service,
+    get_current_owner_id,
+    get_study_records_service,
+)
+from app.services.access_service import AccessControlService
 from app.models.study_records import (
     LessonHistoryRecord,
     LessonNoteCreateRequest,
@@ -15,15 +21,20 @@ from app.models.study_records import (
 )
 from app.services.study_records_service import StudyRecordsService
 
-router = APIRouter(tags=["study-records"])
+router = APIRouter(tags=["study-records"], dependencies=[Depends(enforce_request_ownership)])
 
 
 @router.post("/saved-lessons", response_model=SavedLessonRecord)
 def save_lesson(
     payload: SaveLessonRequest,
+    owner_id: str = Depends(get_current_owner_id),
+    access: AccessControlService = Depends(get_access_service),
     service: StudyRecordsService = Depends(get_study_records_service),
 ) -> SavedLessonRecord:
     """Save/bookmark a lesson without creating duplicates."""
+    if payload.document_id:
+        access.require_document_owner(payload.document_id, owner_id)
+    access.require_any_lesson_owner(payload.lesson_id, owner_id)
     return service.save_lesson(payload)
 
 
@@ -32,6 +43,7 @@ def list_saved_lessons(
     search: str = Query(default=""),
     sort: SavedLessonSort = Query(default="newest"),
     document_id: str | None = Query(default=None),
+    owner_id: str = Depends(get_current_owner_id),
     service: StudyRecordsService = Depends(get_study_records_service),
 ) -> list[SavedLessonRecord]:
     """List saved lessons with optional search and sorting."""
@@ -39,6 +51,7 @@ def list_saved_lessons(
         search=search,
         sort=sort,
         document_id=document_id,
+        owner_id=owner_id,
     )
 
 
@@ -76,6 +89,7 @@ def search_all_notes(
     search: str = Query(default=""),
     lesson_id: str | None = Query(default=None),
     document_id: str | None = Query(default=None),
+    owner_id: str = Depends(get_current_owner_id),
     service: StudyRecordsService = Depends(get_study_records_service),
 ) -> list[LessonNoteRecord]:
     """Search personal notes across all lessons and documents."""
@@ -83,6 +97,7 @@ def search_all_notes(
         search=search,
         lesson_id=lesson_id,
         document_id=document_id,
+        owner_id=owner_id,
     )
 
 
@@ -109,25 +124,32 @@ def delete_note(
 def list_lesson_history(
     document_id: str | None = Query(default=None),
     limit: int = Query(default=30, ge=1, le=100),
+    owner_id: str = Depends(get_current_owner_id),
     service: StudyRecordsService = Depends(get_study_records_service),
 ) -> list[LessonHistoryRecord]:
     """List recently opened lessons ordered by most recent access."""
-    return service.list_history(document_id=document_id, limit=limit)
+    return service.list_history(document_id=document_id, limit=limit, owner_id=owner_id)
 
 
 @router.post("/lesson-history", response_model=LessonHistoryRecord)
 def record_lesson_history(
     payload: RecordLessonHistoryRequest,
+    owner_id: str = Depends(get_current_owner_id),
+    access: AccessControlService = Depends(get_access_service),
     service: StudyRecordsService = Depends(get_study_records_service),
 ) -> LessonHistoryRecord:
     """Record or refresh recent lesson access without creating duplicate history spam."""
+    if payload.document_id:
+        access.require_document_owner(payload.document_id, owner_id)
+    access.require_any_lesson_owner(payload.lesson_id, owner_id)
     return service.record_history(payload)
 
 
 @router.delete("/lesson-history")
 def clear_lesson_history(
     document_id: str | None = Query(default=None),
+    owner_id: str = Depends(get_current_owner_id),
     service: StudyRecordsService = Depends(get_study_records_service),
 ) -> dict:
     """Clear stored lesson history entries."""
-    return service.clear_history(document_id=document_id)
+    return service.clear_history(document_id=document_id, owner_id=owner_id)

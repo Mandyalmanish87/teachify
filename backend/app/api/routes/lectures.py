@@ -2,7 +2,14 @@
 
 from fastapi import APIRouter, Body, Depends, Response, status
 
-from app.api.dependencies import get_lecture_generator_service
+from app.api.dependencies import (
+    enforce_request_ownership,
+    get_access_service,
+    get_current_owner_id,
+    get_lecture_generator_service,
+    limit_generation_requests,
+)
+from app.services.access_service import AccessControlService
 from app.models.lecture import (
     Lecture,
     LectureGenerateRequest,
@@ -16,16 +23,23 @@ from app.models.lecture import (
 )
 from app.services.lecture_generator import LectureGeneratorService
 
-router = APIRouter(tags=["lectures"])
+router = APIRouter(tags=["lectures"], dependencies=[Depends(enforce_request_ownership)])
 
 
-@router.post("/lectures/generate", response_model=Lecture)
+@router.post(
+    "/lectures/generate",
+    response_model=Lecture,
+    dependencies=[Depends(limit_generation_requests)],
+)
 async def generate_lecture(
     payload: LectureGenerateRequest,
     response: Response,
+    owner_id: str = Depends(get_current_owner_id),
+    access: AccessControlService = Depends(get_access_service),
     service: LectureGeneratorService = Depends(get_lecture_generator_service),
 ) -> Lecture:
     """Generate (or return cached / resume partial) structured source-grounded topic lecture."""
+    access.require_document_owner(payload.document_id, owner_id)
     lecture = await service.generate_lecture(payload)
     response.status_code = (
         status.HTTP_200_OK if lecture.generation_metadata.reused_cached else status.HTTP_201_CREATED
@@ -88,7 +102,11 @@ def update_lecture_progress(
     return service.update_progress(lecture_id, payload)
 
 
-@router.post("/lectures/{lecture_id}/regenerate", response_model=Lecture)
+@router.post(
+    "/lectures/{lecture_id}/regenerate",
+    response_model=Lecture,
+    dependencies=[Depends(limit_generation_requests)],
+)
 async def regenerate_lecture(
     lecture_id: str,
     response: Response,
