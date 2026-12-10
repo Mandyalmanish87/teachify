@@ -420,6 +420,49 @@ async def test_gemini_provider_contextual_response_composes_history_and_context(
 
 
 @pytest.mark.anyio
+async def test_gemini_provider_escalates_max_output_tokens_even_after_transient_retry():
+    calls: list[int] = []
+
+    def fake_client():
+        def generate_content(*, config, **_kw):
+            tok = config.max_output_tokens
+            calls.append(tok)
+            if len(calls) == 1:
+                raise genai_errors.ServerError(503, {"error": {"message": "temporarily overloaded"}})
+            if len(calls) == 2:
+                return SimpleNamespace(
+                    text='{"topic": "Incomplete',
+                    candidates=[SimpleNamespace(finish_reason="MAX_TOKENS")],
+                )
+            return SimpleNamespace(
+                text='{"topic": "Recovered After Token Escalation", "score": 9}',
+                usage_metadata=SimpleNamespace(prompt_token_count=90, candidates_token_count=40),
+                candidates=[SimpleNamespace(finish_reason="STOP")],
+            )
+
+        return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+
+    provider = GeminiProvider(
+        api_key="test-key",
+        model="gemini-3.5-flash",
+        fallback_models=[],
+        max_retries=1,
+        retry_backoff_seconds=0.005,
+        client_factory=fake_client,
+    )
+    res = await provider.generate_structured(
+        system_prompt="Return schema",
+        user_prompt="Topic summary",
+        response_model=_SampleSchema,
+        max_output_tokens=6144,
+    )
+    assert res.parsed.topic == "Recovered After Token Escalation"
+    assert calls[0] == 6144
+    assert calls[1] == 6144
+    assert calls[2] >= 12288
+
+
+@pytest.mark.anyio
 @pytest.mark.skipif(
     os.getenv("RUN_LIVE_GEMINI_TESTS") != "1" or not os.getenv("GEMINI_API_KEY"),
     reason="Optional manual test: set GEMINI_API_KEY and RUN_LIVE_GEMINI_TESTS=1 to run live.",

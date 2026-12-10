@@ -543,7 +543,7 @@ class QuizService:
                 user_prompt=user_prompt,
                 response_model=_DraftQuizBatch,
                 temperature=0.25,
-                max_output_tokens=6000,
+                max_output_tokens=8192,
             )
             used_provider = ai_result.usage.provider
             used_model = ai_result.usage.model

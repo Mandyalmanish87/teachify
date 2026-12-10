@@ -321,8 +321,10 @@ class GeminiProvider(AIProvider):
             has_next_model = model_idx + 1 < len(models_to_try)
             per_model_retries = min(self._max_retries, 1) if has_next_model else self._max_retries
             current_max_tokens = requested_tokens
+            attempt = 0
+            token_escalated = False
 
-            for attempt in range(per_model_retries + 1):
+            while True:
                 try:
                     response = await anyio.to_thread.run_sync(
                         lambda m=active_model, tok=current_max_tokens: self._call_sdk(
@@ -358,10 +360,12 @@ class GeminiProvider(AIProvider):
                     raise
                 except AIInvalidResponseError as exc:
                     last_error = exc
-                    if "truncated at max_output_tokens" in exc.detail and attempt < per_model_retries:
+                    if "truncated at max_output_tokens" in exc.detail and not token_escalated:
                         model_cap = self._model_output_limits.get(active_model, 65536)
                         if current_max_tokens < model_cap:
-                            current_max_tokens = min(model_cap, current_max_tokens * 2)
+                            current_max_tokens = min(model_cap, max(current_max_tokens * 2, 12288))
+                            requested_tokens = max(requested_tokens, current_max_tokens)
+                            token_escalated = True
                             continue
                     if has_next_model and attempt == 0 and self._max_retries > 0:
                         break
@@ -382,10 +386,12 @@ class GeminiProvider(AIProvider):
                             break
                         if attempt >= per_model_retries:
                             raise mapped from exc
-                        await asyncio.sleep(self._compute_backoff(attempt, exc))
+                        attempt += 1
+                        await asyncio.sleep(self._compute_backoff(attempt - 1, exc))
                         continue
                     if attempt < per_model_retries:
-                        await asyncio.sleep(self._compute_backoff(attempt, exc))
+                        attempt += 1
+                        await asyncio.sleep(self._compute_backoff(attempt - 1, exc))
                         continue
                     self._mark_model_unhealthy(active_model)
                     if has_next_model:
@@ -400,7 +406,8 @@ class GeminiProvider(AIProvider):
                         if has_next_model:
                             break
                         if attempt < per_model_retries:
-                            await asyncio.sleep(self._compute_backoff(attempt))
+                            attempt += 1
+                            await asyncio.sleep(self._compute_backoff(attempt - 1))
                             continue
                         raise last_error from exc
                     raise AIProviderError(

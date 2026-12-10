@@ -382,7 +382,7 @@ class CurriculumPlannerService:
                     user_prompt=enrich_prompt,
                     response_model=_DraftLessonEnrichmentBatch,
                     temperature=0.2,
-                    max_output_tokens=6144,
+                    max_output_tokens=8192,
                 )
                 enrich_draft: _DraftLessonEnrichmentBatch = res.parsed
                 self._validate_enrichment_batch(
@@ -492,7 +492,7 @@ class CurriculumPlannerService:
                 user_prompt=prompt,
                 response_model=_DraftCurriculumSequence,
                 temperature=0.15,
-                max_output_tokens=6144,
+                max_output_tokens=8192,
             )
             last_model = res.usage.model or last_model
             any_fallback = any_fallback or res.usage.fallback_used

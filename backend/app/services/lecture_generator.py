@@ -1033,7 +1033,7 @@ class LectureGeneratorService:
                 user_prompt=prompt,
                 response_model=_DraftLectureOutline,
                 temperature=0.2,
-                max_output_tokens=4096,
+                max_output_tokens=8192,
             )
             last_model = res.usage.model or last_model
             any_fallback = any_fallback or res.usage.fallback_used
@@ -1196,7 +1196,7 @@ class LectureGeneratorService:
                 user_prompt=prompt,
                 response_model=_DraftLectureSectionContent,
                 temperature=0.2,
-                max_output_tokens=6144,
+                max_output_tokens=12288,
             )
             last_model = res.usage.model or last_model
             any_fallback = any_fallback or res.usage.fallback_used
