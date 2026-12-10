@@ -358,6 +358,28 @@ class AudioGenerationError(AppError):
         )
 
 
+class TimelineNotFoundError(AppError):
+    """Raised when a requested teaching timeline does not exist."""
+
+    def __init__(self, identifier: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="timeline_not_found",
+            detail=f"Teaching timeline for '{identifier}' was not found.",
+        )
+
+
+class TimelineValidationError(AppError):
+    """Raised when a generated timeline fails integrity or reference checks."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(
+            status_code=422,
+            code="timeline_validation_error",
+            detail=detail,
+        )
+
+
 async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
     """Serialize domain errors cleanly while keeping standard `detail` compatibility."""
     return JSONResponse(

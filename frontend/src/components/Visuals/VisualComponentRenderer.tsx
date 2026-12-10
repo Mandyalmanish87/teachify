@@ -11,6 +11,8 @@ interface VisualComponentRendererProps {
   spec: VisualComponentSpec
   compact?: boolean
   selectedTopicId?: string | null
+  highlightedIds?: string[]
+  annotations?: string[]
   onInspectPage?: (pageNumber: number) => void
   onSelectTopic?: (topicId: string) => void
   onAskAboutConcept?: (conceptLabel: string) => void
@@ -43,6 +45,8 @@ export const VisualComponentRenderer = memo(function VisualComponentRenderer({
   spec,
   compact = false,
   selectedTopicId = null,
+  highlightedIds = [],
+  annotations = [],
   onInspectPage,
   onSelectTopic,
   onAskAboutConcept,
@@ -92,19 +96,32 @@ export const VisualComponentRenderer = memo(function VisualComponentRenderer({
         )}
       </div>
 
+      {annotations.length > 0 && (
+        <div
+          aria-live="polite"
+          className="rounded-xl border border-[#e7d8c2] bg-[#faf3e6] px-3 py-2 text-xs text-[#6d4f2a]"
+        >
+          <span className="font-mono text-[9.5px] font-semibold tracking-[0.06em] text-[#b85d38] uppercase">
+            Synchronized Board Cue:{' '}
+          </span>
+          <span>{annotations[annotations.length - 1]}</span>
+        </div>
+      )}
+
       {spec.payload.kind === 'math_plot' && (
-        <MathPlotRenderer payload={spec.payload} compact={compact} />
+        <MathPlotRenderer payload={spec.payload} compact={compact} highlightedIds={highlightedIds} />
       )}
       {spec.payload.kind === 'circuit_diagram' && (
-        <CircuitDiagramRenderer payload={spec.payload} compact={compact} />
+        <CircuitDiagramRenderer payload={spec.payload} compact={compact} highlightedIds={highlightedIds} />
       )}
       {(spec.payload.kind === 'flowchart' || spec.payload.kind === 'process_diagram') && (
-        <FlowchartRenderer payload={spec.payload} />
+        <FlowchartRenderer payload={spec.payload} highlightedIds={highlightedIds} />
       )}
       {spec.payload.kind === 'concept_map' && (
         <ConceptMapRenderer
           payload={spec.payload}
           selectedTopicId={selectedTopicId}
+          highlightedIds={highlightedIds}
           onSelectTopic={onSelectTopic}
           onInspectPage={onInspectPage}
           onAskAboutConcept={onAskAboutConcept}

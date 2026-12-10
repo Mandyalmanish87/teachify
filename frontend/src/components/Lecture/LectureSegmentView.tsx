@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import type { AudioSegmentPart } from '../../types/audio'
 import type { DocumentSection } from '../../types/document'
+import type { SyncBoardProjection } from './timelineSyncReducer'
 import type {
   LectureGroundingStatus,
   LectureSegment,
@@ -40,6 +41,9 @@ interface LectureSegmentViewProps {
   audioAvailable?: boolean
   playingAudioPart?: AudioSegmentPart | null
   generatingAudio?: boolean
+  syncProjection?: SyncBoardProjection | null
+  onContinueCheckpointPause?: () => void
+  onSwitchToManualMode?: () => void
   onPlayCheckpointQuestion?: () => void
   onPlayCheckpointExplanation?: () => void
 }
@@ -86,6 +90,9 @@ export function LectureSegmentView({
   audioAvailable = true,
   playingAudioPart = null,
   generatingAudio = false,
+  syncProjection = null,
+  onContinueCheckpointPause,
+  onSwitchToManualMode,
   onPlayCheckpointQuestion,
   onPlayCheckpointExplanation,
 }: LectureSegmentViewProps) {
@@ -158,42 +165,87 @@ export function LectureSegmentView({
         {segment.body
           .split(/\n{2,}/)
           .filter((para) => para.trim())
-          .map((para, idx) => (
-            <p key={idx} className="m-0">
-              <RichMathText text={para.trim()} />
-            </p>
-          ))}
+          .map((para, idx) => {
+            const visible = !syncProjection?.isSynchronized || syncProjection.revealedParagraphIndices.has(idx)
+            if (!visible) return null
+            const isActivePara =
+              syncProjection?.isSynchronized &&
+              syncProjection.activePrimaryCue?.content_ref.target_kind === 'paragraph' &&
+              syncProjection.activePrimaryCue.content_ref.target_index === idx
+            return (
+              <p
+                key={idx}
+                className={`m-0 rounded-lg transition-colors ${
+                  isActivePara ? 'bg-[#f8f3eb] px-2.5 py-1.5' : ''
+                }`}
+              >
+                <RichMathText text={para.trim()} />
+              </p>
+            )
+          })}
       </div>
 
       {/* Key Teaching Points */}
-      {segment.key_points.length > 0 && (
+      {segment.key_points.length > 0 &&
+        (!syncProjection?.isSynchronized ||
+          syncProjection.revealedKeyPointIndices.size > 0) && (
         <div className="rounded-xl border border-[#e3ddd0] bg-[#f8f6f0] p-4">
           <span className="mb-2 block font-mono text-[10px] font-semibold tracking-[0.08em] text-[#355c37] uppercase">
             Key Takeaways in This Step
           </span>
           <ul className="m-0 space-y-1.5 pl-4 text-sm leading-relaxed text-[#2d3129]">
-            {segment.key_points.map((pt, idx) => (
-              <li key={idx}>
-                <RichMathText text={pt} />
-              </li>
-            ))}
+            {segment.key_points.map((pt, idx) => {
+              if (syncProjection?.isSynchronized && !syncProjection.revealedKeyPointIndices.has(idx)) {
+                return null
+              }
+              return (
+                <li key={idx}>
+                  <RichMathText text={pt} />
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}
 
       {/* Formal Equations & Variable Glossary */}
-      {segment.equations.length > 0 && (
+      {segment.equations.length > 0 &&
+        (!syncProjection?.isSynchronized ||
+          syncProjection.revealedEquationIndices.size > 0 ||
+          syncProjection.highlightedEquationIndices.size > 0) && (
         <div className="space-y-3">
           <div className="flex items-center gap-1.5 font-mono text-[10px] tracking-[0.08em] text-[#6d7064] uppercase">
             <Sigma className="h-3.5 w-3.5 text-[#355c37]" />
             <span>Mathematical Relationships ({segment.equations.length})</span>
           </div>
 
-          {segment.equations.map((eq, idx) => (
+          {segment.equations.map((eq, idx) => {
+            if (
+              syncProjection?.isSynchronized &&
+              !syncProjection.revealedEquationIndices.has(idx) &&
+              !syncProjection.highlightedEquationIndices.has(idx)
+            ) {
+              return null
+            }
+            const isEqHighlighted =
+              Boolean(syncProjection?.highlightedEquationIndices.has(idx)) ||
+              (syncProjection?.activePrimaryCue?.content_ref.target_kind === 'equation' &&
+                syncProjection.activePrimaryCue.content_ref.target_index === idx)
+            return (
             <div
               key={`${eq.equation_id ?? eq.label}-${idx}`}
-              className="space-y-2.5 rounded-2xl border border-[#ded8ca] bg-white p-4"
+              data-equation-highlighted={isEqHighlighted ? 'true' : 'false'}
+              className={`space-y-2.5 rounded-2xl border p-4 transition-all ${
+                isEqHighlighted
+                  ? 'border-[#b85d38] bg-[#fdf7f2] shadow-[0_0_0_2px_rgba(184,93,56,0.12)]'
+                  : 'border-[#ded8ca] bg-white'
+              }`}
             >
+              {isEqHighlighted && (
+                <span className="inline-block rounded-full bg-[#b85d38] px-2 py-0.5 font-mono text-[9.5px] font-medium text-white uppercase">
+                  Highlighted in Audio Narration
+                </span>
+              )}
               <MathRenderer
                 latex={eq.latex}
                 displayMode
@@ -276,12 +328,14 @@ export function LectureSegmentView({
                 </div>
               )}
             </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
       {/* Ordered Mathematical Derivation Steps */}
-      {segment.derivation_steps.length > 0 && (
+      {segment.derivation_steps.length > 0 &&
+        (!syncProjection?.isSynchronized || syncProjection.revealedDerivationIndices.size > 0) && (
         <div className="space-y-3">
           <div className="flex items-center gap-1.5 font-mono text-[10px] tracking-[0.08em] text-[#6d7064] uppercase">
             <Calculator className="h-3.5 w-3.5 text-[#b85d38]" />
@@ -289,10 +343,21 @@ export function LectureSegmentView({
           </div>
 
           <ol className="m-0 space-y-2.5 pl-0 list-none">
-            {segment.derivation_steps.map((step) => (
+            {segment.derivation_steps.map((step, dIdx) => {
+              if (syncProjection?.isSynchronized && !syncProjection.revealedDerivationIndices.has(dIdx)) {
+                return null
+              }
+              const activeStep =
+                syncProjection?.activePrimaryCue?.content_ref.target_kind === 'derivation_step' &&
+                syncProjection.activePrimaryCue.content_ref.target_index === dIdx
+              return (
               <li
                 key={step.step_number}
-                className="space-y-2 rounded-xl border border-[#ded8ca] bg-white p-4"
+                className={`space-y-2 rounded-xl border p-4 transition-all ${
+                  activeStep
+                    ? 'border-[#b85d38] bg-[#fdf7f2] shadow-[0_0_0_2px_rgba(184,93,56,0.12)]'
+                    : 'border-[#ded8ca] bg-white'
+                }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -314,7 +379,8 @@ export function LectureSegmentView({
                   <RichMathText text={step.explanation} />
                 </p>
               </li>
-            ))}
+              )
+            })}
           </ol>
         </div>
       )}
@@ -347,11 +413,16 @@ export function LectureSegmentView({
           </div>
 
           <ol className="m-0 space-y-2 pl-5 text-xs leading-relaxed text-[#2d3129]">
-            {segment.worked_example.solution_steps.map((solStep, idx) => (
-              <li key={idx}>
-                <RichMathText text={solStep} />
-              </li>
-            ))}
+            {segment.worked_example.solution_steps.map((solStep, idx) => {
+              if (syncProjection?.isSynchronized && !syncProjection.revealedExampleStepIndices.has(idx)) {
+                return null
+              }
+              return (
+                <li key={idx}>
+                  <RichMathText text={solStep} />
+                </li>
+              )
+            })}
           </ol>
 
           {segment.worked_example.final_result && (
@@ -370,7 +441,8 @@ export function LectureSegmentView({
       )}
 
       {/* Embedded Day 12 Visual Demonstration */}
-      {segment.visual_demonstration && (
+      {segment.visual_demonstration &&
+        (!syncProjection?.isSynchronized || syncProjection.visualRevealed) && (
         <section
           aria-label={`Visual demonstration: ${segment.visual_demonstration.title}`}
           className="space-y-3"
@@ -402,6 +474,8 @@ export function LectureSegmentView({
           {segment.visual_demonstration.visual_spec ? (
             <VisualComponentRenderer
               spec={segment.visual_demonstration.visual_spec}
+              highlightedIds={syncProjection?.highlightedComponentIds}
+              annotations={syncProjection?.boardAnnotations}
               onInspectPage={(pg) => onInspectPage(pg)}
               onAskAboutConcept={(lbl) =>
                 onAskTutorAboutSegment(`Explain how "${lbl}" behaves in this visual.`)
@@ -429,6 +503,27 @@ export function LectureSegmentView({
         </section>
       )}
 
+      {/* Synchronized Checkpoint Pause Prompt */}
+      {syncProjection?.checkpointPauseCue && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#b85d38]/50 bg-[#fdf5ef] px-4 py-3 text-xs text-[#6e331b]"
+        >
+          <span>
+            <strong>Paused at Checkpoint:</strong> Review the prompt below before continuing. Answers remain hidden until you reveal them.
+          </span>
+          {onContinueCheckpointPause && (
+            <button
+              type="button"
+              onClick={onContinueCheckpointPause}
+              className="cursor-pointer rounded-xl bg-[#2d3b31] px-3 py-1.5 text-xs font-medium text-[#fcfbf7] hover:bg-[#212b24]"
+            >
+              Continue Lecture
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Teaching Checkpoint */}
       {segment.checkpoint && (
         <LectureCheckpointCard
@@ -442,6 +537,26 @@ export function LectureSegmentView({
           onPlayExplanationAudio={onPlayCheckpointExplanation}
         />
       )}
+
+      {/* Hint to view all staged items in Manual Classroom anytime */}
+      {syncProjection?.isSynchronized &&
+        (segment.equations.length > syncProjection.revealedEquationIndices.size ||
+          segment.derivation_steps.length > syncProjection.revealedDerivationIndices.size ||
+          (segment.visual_demonstration && !syncProjection.visualRevealed)) &&
+        onSwitchToManualMode && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-[#ded8ca] bg-[#f8f6f0] px-4 py-2.5 text-xs text-[#5c6155]">
+            <span>
+              Synchronized classroom reveals equations, steps, and visuals as narration reaches them.
+            </span>
+            <button
+              type="button"
+              onClick={onSwitchToManualMode}
+              className="cursor-pointer font-mono text-[10px] font-medium text-[#2d3b31] underline"
+            >
+              Show all now (Manual Mode)
+            </button>
+          </div>
+        )}
 
       {/* Common Misunderstandings */}
       {segment.common_misunderstandings.length > 0 && (

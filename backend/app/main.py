@@ -5,11 +5,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import ai, audio, conversations, curricula, documents, health, knowledge, lectures, lessons, whiteboard
+from app.api.routes import ai, audio, conversations, curricula, documents, health, knowledge, lectures, lessons, timelines, whiteboard
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, app_error_handler
 from app.db.audio_repository import AudioRepository
 from app.db.conversation_repository import ConversationRepository
+from app.db.timeline_repository import TimelineRepository
 from app.db.curriculum_repository import CurriculumRepository
 from app.db.database import init_db
 from app.db.document_repository import DocumentRepository
@@ -24,6 +25,7 @@ from app.providers.tts_base import TTSProvider
 from app.providers.tts_registry import create_fallback_tts_provider, create_tts_provider
 from app.services.audio_service import AudioService
 from app.services.conversation_service import ConversationTutorService
+from app.services.sync_timeline_service import SyncTimelineService
 from app.services.curriculum_planner import CurriculumPlannerService
 from app.services.document_context import DocumentContextBuilder
 from app.services.document_service import DocumentService
@@ -133,6 +135,14 @@ def create_app(
             lecture_repository=lecture_repo,
             audio_repository=audio_repo,
         )
+        timeline_repo = TimelineRepository(db_path=db_path)
+        sync_timeline_service = SyncTimelineService(
+            settings=resolved_settings,
+            lecture_repository=lecture_repo,
+            audio_repository=audio_repo,
+            whiteboard_repository=whiteboard_repo,
+            timeline_repository=timeline_repo,
+        )
 
         application.state.settings = resolved_settings
         application.state.document_repository = doc_repository
@@ -153,6 +163,8 @@ def create_app(
         application.state.lecture_generator_service = lecture_generator
         application.state.audio_repository = audio_repo
         application.state.audio_service = audio_service
+        application.state.timeline_repository = timeline_repo
+        application.state.sync_timeline_service = sync_timeline_service
         try:
             yield
         finally:
@@ -184,6 +196,7 @@ def create_app(
     application.include_router(whiteboard.router, prefix="/api")
     application.include_router(lectures.router, prefix="/api")
     application.include_router(audio.router, prefix="/api")
+    application.include_router(timelines.router, prefix="/api")
     return application
 
 

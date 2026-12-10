@@ -598,6 +598,67 @@ CREATE INDEX IF NOT EXISTS idx_audio_assets_lecture
 
 CREATE INDEX IF NOT EXISTS idx_audio_jobs_lecture
     ON audio_generation_jobs(lecture_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS teaching_timelines (
+    timeline_id TEXT PRIMARY KEY,
+    lecture_id TEXT NOT NULL REFERENCES lectures(id) ON DELETE CASCADE,
+    segment_id TEXT NOT NULL REFERENCES lecture_segments(id) ON DELETE CASCADE,
+    audio_asset_id TEXT REFERENCES audio_assets(id) ON DELETE SET NULL,
+    duration_ms INTEGER NOT NULL,
+    timeline_version TEXT NOT NULL DEFAULT '1.0',
+    synchronization_status TEXT NOT NULL DEFAULT 'synced',
+    alignment_method TEXT NOT NULL,
+    alignment_confidence TEXT NOT NULL,
+    alignment_note TEXT NOT NULL DEFAULT '',
+    source_signature TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(lecture_id, segment_id)
+);
+
+CREATE TABLE IF NOT EXISTS teaching_cues (
+    cue_id TEXT PRIMARY KEY,
+    timeline_id TEXT NOT NULL REFERENCES teaching_timelines(timeline_id) ON DELETE CASCADE,
+    segment_id TEXT NOT NULL REFERENCES lecture_segments(id) ON DELETE CASCADE,
+    sequence_number INTEGER NOT NULL,
+    start_ms INTEGER NOT NULL,
+    end_ms INTEGER NOT NULL,
+    cue_type TEXT NOT NULL,
+    content_ref_json TEXT NOT NULL,
+    narration_text TEXT,
+    source_ref_json TEXT,
+    UNIQUE(timeline_id, sequence_number)
+);
+
+CREATE TABLE IF NOT EXISTS timeline_generation_jobs (
+    job_id TEXT PRIMARY KEY,
+    lecture_id TEXT NOT NULL REFERENCES lectures(id) ON DELETE CASCADE,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    status TEXT NOT NULL,
+    total_segments INTEGER NOT NULL,
+    completed_segments INTEGER NOT NULL DEFAULT 0,
+    failed_segments INTEGER NOT NULL DEFAULT 0,
+    error_message TEXT,
+    results_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS lecture_sync_progress (
+    lecture_id TEXT PRIMARY KEY REFERENCES lectures(id) ON DELETE CASCADE,
+    current_segment_id TEXT,
+    playback_position_ms INTEGER NOT NULL DEFAULT 0,
+    active_cue_id TEXT,
+    completed_segment_ids_json TEXT NOT NULL DEFAULT '[]',
+    sync_mode TEXT NOT NULL DEFAULT 'synchronized',
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_teaching_timelines_lecture
+    ON teaching_timelines(lecture_id, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_teaching_cues_order
+    ON teaching_cues(timeline_id, sequence_number ASC);
 """
 
 
@@ -674,6 +735,10 @@ def _migrate_schema(conn: sqlite3.Connection) -> None:
                 extracted_at = CASE WHEN extracted_at = '' THEN created_at ELSE extracted_at END
             """
         )
+
+    audio_cols = _table_columns(conn, "audio_assets")
+    if audio_cols and "boundaries_json" not in audio_cols:
+        conn.execute("ALTER TABLE audio_assets ADD COLUMN boundaries_json TEXT NOT NULL DEFAULT '[]'")
 
 
 def init_db(db_path: Path) -> None:

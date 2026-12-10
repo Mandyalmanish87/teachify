@@ -139,22 +139,25 @@ describe('Day 11 Mathematical Rendering Engine (KaTeX)', () => {
     const sample =
       'Costs $100 or $200 on $HOME. URL https://example.com/(x+y). ' +
       'Inline `V_{TH}` in code and ```I_B = 5``` stay code. ' +
+      'Divider subscript $R_2$ and $I_C$. ' +
       'Actual math: \\( I_C = \\beta I_B \\) and display \\[ V_{TH} = V_{CC}\\frac{R_2}{R_1+R_2} \\].'
 
     const segs = parseMathSegments(sample)
     const mathSegs = segs.filter((s) => s.type === 'math')
     const codeSegs = segs.filter((s) => s.type === 'code')
 
-    expect(mathSegs).toHaveLength(2)
-    expect(mathSegs[0]).toMatchObject({ content: 'I_C = \\beta I_B', displayMode: false })
-    expect(mathSegs[1]).toMatchObject({
+    expect(mathSegs).toHaveLength(4)
+    expect(mathSegs[0]).toMatchObject({ content: 'R_2', displayMode: false })
+    expect(mathSegs[1]).toMatchObject({ content: 'I_C', displayMode: false })
+    expect(mathSegs[2]).toMatchObject({ content: 'I_C = \\beta I_B', displayMode: false })
+    expect(mathSegs[3]).toMatchObject({
       content: 'V_{TH} = V_{CC}\\frac{R_2}{R_1+R_2}',
       displayMode: true,
     })
     expect(codeSegs).toHaveLength(2)
 
     const { container } = render(<RichMathText text={sample} />)
-    expect(container.querySelectorAll('.katex').length).toBe(2)
+    expect(container.querySelectorAll('.katex').length).toBe(4)
     expect(container.textContent).toContain('$100 or $200 on $HOME')
     expect(container.textContent).toContain('https://example.com/(x+y)')
 

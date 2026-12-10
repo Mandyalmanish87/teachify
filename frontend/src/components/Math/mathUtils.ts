@@ -167,8 +167,8 @@ function isPlausibleSingleDollarMath(inner: string, rawFull: string, textBefore:
   // Currency like "$100" or "$5.50" or two currency tokens "$10 and $20"
   if (/^\d[\d,.]*$/.test(inner.trim())) return false
   if (/^\d[\d,.]*\s+[A-Za-z]{2,}/.test(inner.trim())) return false
-  // Shell variables like $HOME or $PATH
-  if (/^[A-Z_][A-Z0-9_]*$/.test(inner.trim())) return false
+  // Shell variables like $HOME, $PATH, or $API_KEY (keep single-letter math subscripts like $R_2$ or $I_C$)
+  if (/^(?:[A-Z]{2,}(?:_[A-Z0-9]+)*|_[A-Z0-9_]+)$/.test(inner.trim())) return false
   // Word glued immediately to "$" (like "foo$bar$")
   if (/[A-Za-z0-9]$/.test(textBefore) && !textBefore.endsWith('\\')) return false
   if (/^[A-Za-z]/.test(textAfter)) return false

@@ -6,6 +6,7 @@ import { MathRenderer } from '../Math/MathRenderer'
 interface ConceptMapRendererProps {
   payload: ConceptMapPayload
   selectedTopicId?: string | null
+  highlightedIds?: string[]
   onSelectTopic?: (topicId: string) => void
   onInspectPage?: (pageNumber: number) => void
   onAskAboutConcept?: (conceptLabel: string) => void
@@ -14,12 +15,14 @@ interface ConceptMapRendererProps {
 export function ConceptMapRenderer({
   payload,
   selectedTopicId = null,
+  highlightedIds = [],
   onSelectTopic,
   onInspectPage,
   onAskAboutConcept,
 }: ConceptMapRendererProps) {
   const markerUid = useId().replace(/:/g, '_')
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null)
+  const highlightedSet = useMemo(() => new Set(highlightedIds), [highlightedIds])
 
   const layout = useMemo(() => {
     const levels = new Map<string, number>()
@@ -155,7 +158,9 @@ export function ConceptMapRenderer({
             const pos = layout.positions.get(node.id)
             if (!pos) return null
             const isSelected =
-              activeNode?.id === node.id || (Boolean(node.topic_id) && node.topic_id === selectedTopicId)
+              activeNode?.id === node.id ||
+              highlightedSet.has(node.id) ||
+              (Boolean(node.topic_id) && node.topic_id === selectedTopicId)
             return (
               <g
                 key={node.id}

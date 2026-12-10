@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.providers.tts_base import NarrationStyle, TTSVoiceInfo
+from app.providers.tts_base import NarrationStyle, TTSBoundaryEvent, TTSVoiceInfo
 from app.services.narration_builder import AudioSegmentPart
 
 AudioStatus = Literal["pending", "running", "generating", "completed", "partially_completed", "failed"]
@@ -93,6 +93,7 @@ class SegmentAudioMetadata(BaseModel):
     error_message: str | None = None
     audio_url: str
     cached: bool = False
+    boundaries: list[TTSBoundaryEvent] = Field(default_factory=list)
     created_at: str
     updated_at: str
 

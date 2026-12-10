@@ -4,6 +4,7 @@ import type { FlowchartEdge, FlowchartNode, FlowchartPayload } from '../../types
 
 interface FlowchartRendererProps {
   payload: FlowchartPayload
+  highlightedIds?: string[]
 }
 
 interface PositionedNode {
@@ -105,9 +106,10 @@ export function computeFlowchartLayout(
   return { positioned, width: totalW, height: totalH }
 }
 
-export function FlowchartRenderer({ payload }: FlowchartRendererProps) {
+export function FlowchartRenderer({ payload, highlightedIds = [] }: FlowchartRendererProps) {
   const markerUid = useId().replace(/:/g, '_')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const highlightedSet = useMemo(() => new Set(highlightedIds), [highlightedIds])
 
   const nodeIds = useMemo(() => new Set(payload.nodes.map((n) => n.id)), [payload.nodes])
   const danglingEdge = payload.edges.find((e) => !nodeIds.has(e.from_id) || !nodeIds.has(e.to_id))
@@ -207,7 +209,7 @@ export function FlowchartRenderer({ payload }: FlowchartRendererProps) {
 
           {/* Nodes */}
           {Array.from(layout.positioned.values()).map(({ node, x, y, w, h }) => {
-            const hl = node.highlighted || selectedId === node.id
+            const hl = node.highlighted || selectedId === node.id || highlightedSet.has(node.id)
             const stroke = hl ? '#b85d38' : '#2d3b31'
             const fill =
               node.kind === 'start_end'

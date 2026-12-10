@@ -26,6 +26,11 @@ import {
   resolveAudioStreamUrl,
   startLectureAudioGeneration,
 } from '../../api/audio'
+import {
+  fetchLectureTimelineBundle,
+  fetchSegmentTimeline,
+  patchSyncProgress,
+} from '../../api/timelines'
 import type {
   AudioCapabilitiesResponse,
   AudioGenerationJobStatus,
@@ -33,6 +38,11 @@ import type {
   AudioVoicePreferences,
   SegmentAudioMetadata,
 } from '../../types/audio'
+import type {
+  SyncClassroomMode,
+  SyncProgressState,
+  TeachingTimeline,
+} from '../../types/timeline'
 import type { Curriculum, CurriculumLesson } from '../../types/curriculum'
 import type { DocumentDetail } from '../../types/document'
 import type { DocumentKnowledgeResponse } from '../../types/knowledge'
@@ -48,6 +58,7 @@ import type { CitationInspectionTarget } from '../../types/qa'
 import { RichMathText } from '../Math/RichMathText'
 import { LectureAudioBar } from './LectureAudioBar'
 import { LectureSegmentView } from './LectureSegmentView'
+import { projectTimelineState } from './timelineSyncReducer'
 
 const VOICE_PREFS_STORAGE_KEY = 'als_tts_voice_settings_v1'
 
@@ -187,6 +198,16 @@ export function LecturePlayer({
   const [generatingSegmentAudio, setGeneratingSegmentAudio] = useState<boolean>(false)
   const [batchAudioJob, setBatchAudioJob] = useState<AudioGenerationJobStatus | null>(null)
   const [audioError, setAudioError] = useState<string>('')
+
+  // Day 15 Audio & Whiteboard Synchronization State
+  const [syncMode, setSyncMode] = useState<SyncClassroomMode>('synchronized')
+  const [timelinesBySegmentId, setTimelinesBySegmentId] = useState<Record<string, TeachingTimeline>>({})
+  const [syncProgress, setSyncProgress] = useState<SyncProgressState | null>(null)
+  const [acknowledgedCheckpointIds, setAcknowledgedCheckpointIds] = useState<Set<string>>(() => new Set())
+  const pendingResumeSeekSecondsRef = useRef<number | null>(null)
+  const lastSyncPersistAtRef = useRef<number>(0)
+  const attemptedTimelineFetchRef = useRef<Set<string>>(new Set())
+  const bundleLoadedLectureIdRef = useRef<string | null>(null)
 
   const topicOptions: TopicOption[] = useMemo(() => {
     const opts: TopicOption[] = []
@@ -412,6 +433,82 @@ export function LecturePlayer({
     void refreshManifest()
   }, [activeLecture?.id, voicePrefs.voice, voicePrefs.style, refreshManifest, stopAudioPlayback])
 
+  // Load Day 15 timelines + persistent sync progress for active lecture (never autoplays)
+  useEffect(() => {
+    attemptedTimelineFetchRef.current.clear()
+    bundleLoadedLectureIdRef.current = null
+    if (!activeLecture?.id) {
+      setTimelinesBySegmentId({})
+      setSyncProgress(null)
+      return
+    }
+    const targetLecId = activeLecture.id
+    let cancelled = false
+    fetchLectureTimelineBundle(targetLecId)
+      .then((bundle) => {
+        if (cancelled) return
+        bundleLoadedLectureIdRef.current = targetLecId
+        const bySeg: Record<string, TeachingTimeline> = {}
+        for (const tl of bundle?.timelines ?? []) {
+          if (tl && typeof tl.segment_id === 'string' && Array.isArray(tl.ordered_cues)) {
+            bySeg[tl.segment_id] = tl
+            attemptedTimelineFetchRef.current.add(`${targetLecId}:${tl.segment_id}`)
+          }
+        }
+        setTimelinesBySegmentId(bySeg)
+        if (bundle?.sync_progress) {
+          setSyncProgress(bundle.sync_progress)
+          if (
+            bundle.sync_progress.sync_mode === 'synchronized' ||
+            bundle.sync_progress.sync_mode === 'manual'
+          ) {
+            setSyncMode(bundle.sync_progress.sync_mode)
+          }
+          if (
+            bundle.sync_progress.current_segment_id &&
+            bundle.sync_progress.playback_position_ms > 500
+          ) {
+            pendingResumeSeekSecondsRef.current =
+              bundle.sync_progress.playback_position_ms / 1000
+          }
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          bundleLoadedLectureIdRef.current = targetLecId
+          setTimelinesBySegmentId({})
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeLecture?.id])
+
+  // Ensure active segment timeline is fetched lazily at most once per (lecture, segment)
+  useEffect(() => {
+    if (!activeLecture?.id || !activeEntry?.segment.id) return
+    if (bundleLoadedLectureIdRef.current !== activeLecture.id) return
+    if (timelinesBySegmentId[activeEntry.segment.id]) return
+    const fetchKey = `${activeLecture.id}:${activeEntry.segment.id}`
+    if (attemptedTimelineFetchRef.current.has(fetchKey)) return
+    attemptedTimelineFetchRef.current.add(fetchKey)
+
+    let cancelled = false
+    fetchSegmentTimeline(activeLecture.id, activeEntry.segment.id)
+      .then((tl) => {
+        if (cancelled) return
+        if (tl && typeof tl.segment_id === 'string' && Array.isArray(tl.ordered_cues)) {
+          setTimelinesBySegmentId((prev) => ({ ...prev, [tl.segment_id]: tl }))
+        }
+      })
+      .catch(() => {
+        // Fallback gracefully to Manual view when timeline is unavailable
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [activeLecture?.id, activeEntry?.segment.id, timelinesBySegmentId])
+
   // Keep activeAudio synchronized cleanly with the selected segment (without autoplaying)
   useEffect(() => {
     if (!activeEntry) {
@@ -511,6 +608,8 @@ export function LecturePlayer({
       const entry = flatSegments[clamped]
       if (!opts?.preserveAudio) {
         stopAudioPlayback()
+        pendingResumeSeekSecondsRef.current = null
+        setAcknowledgedCheckpointIds(new Set())
       }
       setDismissedResumeForLectureId(activeLecture.id)
       onNavigateSegment(entry.section.id, entry.segment.id)
@@ -518,9 +617,133 @@ export function LecturePlayer({
         current_section_id: entry.section.id,
         current_segment_id: entry.segment.id,
       })
+      void patchSyncProgress(activeLecture.id, {
+        current_segment_id: entry.segment.id,
+        playback_position_ms: 0,
+      }).catch(() => {})
     },
     [activeLecture, flatSegments, onNavigateSegment, onPersistProgress, stopAudioPlayback],
   )
+
+  const activeTimeline = activeEntry
+    ? timelinesBySegmentId[activeEntry.segment.id] ?? null
+    : null
+
+  const syncProjection = useMemo(
+    () =>
+      projectTimelineState(
+        activeTimeline,
+        activeEntry?.segment ?? null,
+        audioTimeSeconds * 1000,
+        playingPart === 'explanation' ? 'manual' : syncMode,
+        acknowledgedCheckpointIds,
+      ),
+    [
+      activeTimeline,
+      activeEntry?.segment,
+      audioTimeSeconds,
+      playingPart,
+      syncMode,
+      acknowledgedCheckpointIds,
+    ],
+  )
+
+  // Pause audio automatically at intentional `checkpoint_pause` cues until student continues
+  useEffect(() => {
+    if (
+      syncMode === 'synchronized' &&
+      audioIsPlaying &&
+      playingPart === 'main' &&
+      syncProjection.checkpointPauseCue &&
+      audioRef.current
+    ) {
+      audioRef.current.pause()
+      setAudioIsPlaying(false)
+    }
+  }, [syncMode, audioIsPlaying, playingPart, syncProjection.checkpointPauseCue])
+
+  const persistCurrentSyncPosition = useCallback(
+    (positionSeconds: number, cueId?: string | null) => {
+      if (!activeLecture || !activeEntry) return
+      void patchSyncProgress(activeLecture.id, {
+        current_segment_id: activeEntry.segment.id,
+        playback_position_ms: Math.max(0, Math.round(positionSeconds * 1000)),
+        active_cue_id: cueId ?? syncProjection.activePrimaryCue?.cue_id ?? null,
+        sync_mode: syncMode,
+      })
+        .then((saved) => setSyncProgress(saved))
+        .catch(() => {})
+    },
+    [activeLecture, activeEntry, syncMode, syncProjection.activePrimaryCue?.cue_id],
+  )
+
+  const handleChangeSyncMode = useCallback(
+    (nextMode: SyncClassroomMode) => {
+      setSyncMode(nextMode)
+      if (activeLecture) {
+        void patchSyncProgress(activeLecture.id, { sync_mode: nextMode })
+          .then((saved) => setSyncProgress(saved))
+          .catch(() => {})
+      }
+    },
+    [activeLecture],
+  )
+
+  const handleSeekToSeconds = useCallback(
+    (nextSeconds: number) => {
+      const el = audioRef.current
+      const maxDur =
+        el && Number.isFinite(el.duration) && el.duration > 0
+          ? el.duration
+          : activeAudio?.duration_seconds ?? 0
+      const clamped = Math.max(0, maxDur > 0 ? Math.min(maxDur, nextSeconds) : nextSeconds)
+      if (el && Number.isFinite(clamped)) {
+        try {
+          el.currentTime = clamped
+        } catch {
+          // Ignore seek errors before metadata finishes loading
+        }
+      }
+      setAudioTimeSeconds(clamped)
+      persistCurrentSyncPosition(clamped)
+    },
+    [activeAudio?.duration_seconds, persistCurrentSyncPosition],
+  )
+
+  const handleSeekDelta = useCallback(
+    (deltaSeconds: number) => {
+      const baseSec = audioRef.current ? audioRef.current.currentTime : audioTimeSeconds
+      handleSeekToSeconds(baseSec + deltaSeconds)
+    },
+    [audioTimeSeconds, handleSeekToSeconds],
+  )
+
+  const handleContinueAfterCheckpoint = useCallback(() => {
+    if (!activeEntry) return
+    const cpKey =
+      syncProjection.checkpointPauseCue?.content_ref.target_id || activeEntry.segment.id
+    setAcknowledgedCheckpointIds((prev) => {
+      const next = new Set(prev)
+      next.add(cpKey)
+      return next
+    })
+    if (activeLecture) {
+      void onPersistProgress(activeLecture.id, {
+        completed_segment_id: activeEntry.segment.id,
+        mark_segment_complete: true,
+      })
+    }
+    if (activeEntry.flatIndex + 1 < flatSegments.length) {
+      goToFlatIndex(activeEntry.flatIndex + 1)
+    }
+  }, [
+    activeEntry,
+    activeLecture,
+    flatSegments.length,
+    goToFlatIndex,
+    onPersistProgress,
+    syncProjection.checkpointPauseCue?.content_ref.target_id,
+  ])
 
   const playSegmentPartAudio = useCallback(
     async (
@@ -1098,18 +1321,46 @@ export function LecturePlayer({
             {/* Playback & Navigation Controls Bar */}
             {activeEntry && (
               <div className="space-y-3 border-t border-[#ece7dc] pt-3">
-                {/* Single controlled audio element for segment narration */}
+                {/* Single controlled audio element driving Day 15 synchronization timeline */}
                 <audio
                   ref={audioRef}
                   preload="none"
-                  onTimeUpdate={(e) => setAudioTimeSeconds(e.currentTarget.currentTime)}
+                  onTimeUpdate={(e) => {
+                    const t = e.currentTarget.currentTime
+                    setAudioTimeSeconds(t)
+                    const nowMs = Date.now()
+                    if (nowMs - lastSyncPersistAtRef.current > 2500) {
+                      lastSyncPersistAtRef.current = nowMs
+                      persistCurrentSyncPosition(t)
+                    }
+                  }}
+                  onSeeked={(e) => {
+                    const t = e.currentTarget.currentTime
+                    setAudioTimeSeconds(t)
+                    persistCurrentSyncPosition(t)
+                  }}
                   onLoadedMetadata={(e) => {
                     if (Number.isFinite(e.currentTarget.duration)) {
                       setAudioDurationSeconds(e.currentTarget.duration)
                     }
+                    if (
+                      pendingResumeSeekSecondsRef.current != null &&
+                      syncProgress?.current_segment_id === activeEntry.segment.id
+                    ) {
+                      const resumeSec = Math.min(
+                        e.currentTarget.duration || pendingResumeSeekSecondsRef.current,
+                        pendingResumeSeekSecondsRef.current,
+                      )
+                      pendingResumeSeekSecondsRef.current = null
+                      e.currentTarget.currentTime = resumeSec
+                      setAudioTimeSeconds(resumeSec)
+                    }
                   }}
                   onPlay={() => setAudioIsPlaying(true)}
-                  onPause={() => setAudioIsPlaying(false)}
+                  onPause={(e) => {
+                    setAudioIsPlaying(false)
+                    persistCurrentSyncPosition(e.currentTarget.currentTime)
+                  }}
                   onEnded={handleAudioEnded}
                   onError={() => {
                     setAudioIsPlaying(false)
@@ -1130,6 +1381,9 @@ export function LecturePlayer({
                         : activeEntry.segment.heading
                       : null
                   }
+                  activeTimeline={activeTimeline}
+                  syncMode={syncMode}
+                  activeCuePhrase={syncProjection.activePhraseText}
                   isPlaying={audioIsPlaying}
                   isMuted={audioMuted}
                   generatingSegmentAudio={generatingSegmentAudio}
@@ -1140,16 +1394,15 @@ export function LecturePlayer({
                   durationSeconds={audioDurationSeconds}
                   audioError={audioError}
                   voicePrefs={voicePrefs}
+                  onChangeSyncMode={handleChangeSyncMode}
                   onPlayOrPauseSegment={handlePlayOrPauseActiveSegment}
-                  onStopAudio={stopAudioPlayback}
-                  onToggleMute={() => setAudioMuted((prev) => !prev)}
-                  onSeek={(sec) => {
-                    const el = audioRef.current
-                    if (el && Number.isFinite(sec)) {
-                      el.currentTime = sec
-                      setAudioTimeSeconds(sec)
-                    }
+                  onStopAudio={() => {
+                    stopAudioPlayback()
+                    persistCurrentSyncPosition(0, null)
                   }}
+                  onToggleMute={() => setAudioMuted((prev) => !prev)}
+                  onSeek={handleSeekToSeconds}
+                  onSeekDelta={handleSeekDelta}
                   onChangePlaybackRate={(rate) => updateVoicePrefs({ playbackRate: rate })}
                   onUpdateVoicePrefs={updateVoicePrefs}
                   onGenerateFullLectureAudio={() => void handleGenerateFullLectureAudio()}
@@ -1259,7 +1512,9 @@ export function LecturePlayer({
 
                 <div className={`space-y-2 ${outlineOpenMobile ? 'block' : 'hidden lg:block'}`}>
                   {activeLecture.sections.map((sec, sIdx) => {
-                    const isOpen = expandedSections[sec.id] ?? sIdx === 0
+                    const isOpen =
+                      expandedSections[sec.id] ??
+                      (activeEntry ? sec.id === activeEntry.section.id : sIdx === 0)
                     const secCompleted = sec.segments.filter((s) => completedSet.has(s.id)).length
                     const isCurrentSec = sec.id === activeEntry.section.id
                     return (
@@ -1378,6 +1633,9 @@ export function LecturePlayer({
                       : null
                   }
                   generatingAudio={generatingSegmentAudio}
+                  syncProjection={syncProjection}
+                  onContinueCheckpointPause={handleContinueAfterCheckpoint}
+                  onSwitchToManualMode={() => handleChangeSyncMode('manual')}
                   onPlayCheckpointQuestion={
                     activeEntry.segment.segment_type === 'checkpoint'
                       ? () =>

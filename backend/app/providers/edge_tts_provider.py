@@ -14,6 +14,7 @@ from app.core.exceptions import (
     TTSUnavailableError,
 )
 from app.providers.tts_base import (
+    TTSBoundaryEvent,
     TTSCapabilities,
     TTSHealthStatus,
     TTSProvider,
@@ -218,27 +219,45 @@ class EdgeTTSProvider(TTSProvider):
         voice: str,
         rate_arg: str,
         timeout_seconds: int,
-    ) -> bytes:
+    ) -> tuple[bytes, list[TTSBoundaryEvent]]:
         import edge_tts
 
         communicate = edge_tts.Communicate(
             text=text,
             voice=voice,
             rate=rate_arg,
+            boundary="SentenceBoundary",
             connect_timeout=min(10, timeout_seconds),
             receive_timeout=timeout_seconds,
             max_retries=0,
         )
 
         chunks: list[bytes] = []
+        boundaries: list[TTSBoundaryEvent] = []
 
-        async def _collect() -> bytes:
+        async def _collect() -> tuple[bytes, list[TTSBoundaryEvent]]:
             async for chunk in communicate.stream():
-                if chunk.get("type") == "audio":
+                ctype = chunk.get("type")
+                if ctype == "audio":
                     data = chunk.get("data")
                     if isinstance(data, (bytes, bytearray)) and data:
                         chunks.append(bytes(data))
-            return b"".join(chunks)
+                elif ctype in ("SentenceBoundary", "WordBoundary"):
+                    b_text = str(chunk.get("text") or "").strip()
+                    offset_ticks = chunk.get("offset")
+                    dur_ticks = chunk.get("duration")
+                    if b_text and isinstance(offset_ticks, (int, float)) and isinstance(dur_ticks, (int, float)):
+                        start_ms = max(0, int(offset_ticks // 10_000))
+                        end_ms = max(start_ms + 80, int((offset_ticks + dur_ticks) // 10_000))
+                        boundaries.append(
+                            TTSBoundaryEvent(
+                                kind="sentence" if ctype == "SentenceBoundary" else "word",
+                                start_ms=start_ms,
+                                end_ms=end_ms,
+                                text=b_text[:2000],
+                            )
+                        )
+            return b"".join(chunks), boundaries
 
         return await asyncio.wait_for(_collect(), timeout=float(timeout_seconds))
 
@@ -264,7 +283,7 @@ class EdgeTTSProvider(TTSProvider):
 
         for attempt in range(attempts):
             try:
-                audio_bytes = await self._synthesize_once(
+                audio_bytes, boundaries = await self._synthesize_once(
                     text=cleaned,
                     voice=voice,
                     rate_arg=rate_arg,
@@ -284,6 +303,7 @@ class EdgeTTSProvider(TTSProvider):
                     voice=voice,
                     style=request.style,
                     speaking_rate=request.speaking_rate,
+                    boundaries=boundaries,
                 )
             except asyncio.TimeoutError as exc:
                 last_exc = exc

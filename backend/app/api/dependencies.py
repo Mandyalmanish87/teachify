@@ -5,6 +5,7 @@ from fastapi import Request
 from app.core.config import Settings
 from app.db.audio_repository import AudioRepository
 from app.db.conversation_repository import ConversationRepository
+from app.db.timeline_repository import TimelineRepository
 from app.db.curriculum_repository import CurriculumRepository
 from app.db.document_repository import DocumentRepository
 from app.db.evidence_repository import EvidenceRepository
@@ -14,6 +15,7 @@ from app.db.lesson_repository import LessonRepository
 from app.db.whiteboard_repository import WhiteboardRepository
 from app.services.audio_service import AudioService
 from app.services.conversation_service import ConversationTutorService
+from app.services.sync_timeline_service import SyncTimelineService
 from app.services.curriculum_planner import CurriculumPlannerService
 from app.services.document_service import DocumentService
 from app.services.document_understanding import DocumentUnderstandingService
@@ -122,3 +124,13 @@ def get_audio_repository(request: Request) -> AudioRepository:
 def get_audio_service(request: Request) -> AudioService:
     """Return the Day 14 speech synthesis & audio streaming service."""
     return request.app.state.audio_service
+
+
+def get_timeline_repository(request: Request) -> TimelineRepository:
+    """Return the Day 15 synchronized timeline SQLite repository."""
+    return request.app.state.timeline_repository
+
+
+def get_sync_timeline_service(request: Request) -> SyncTimelineService:
+    """Return the Day 15 audio & whiteboard synchronization service."""
+    return request.app.state.sync_timeline_service

@@ -71,6 +71,15 @@ class TTSSynthesisRequest(BaseModel):
     timeout_seconds: int = Field(default=30, ge=5, le=180)
 
 
+class TTSBoundaryEvent(BaseModel):
+    """Provider-emitted sentence or word timing marker converted to milliseconds."""
+
+    kind: Literal["sentence", "word"] = "sentence"
+    start_ms: int = Field(..., ge=0)
+    end_ms: int = Field(..., gt=0)
+    text: str = Field(..., min_length=1, max_length=2000)
+
+
 class TTSSynthesisResult(BaseModel):
     """Synthesized audio payload and metadata returned by a TTSProvider."""
 
@@ -83,6 +92,7 @@ class TTSSynthesisResult(BaseModel):
     voice: str = Field(..., min_length=1, max_length=120)
     style: NarrationStyle = "calm_teacher"
     speaking_rate: float = Field(..., ge=0.5, le=2.0)
+    boundaries: list[TTSBoundaryEvent] = Field(default_factory=list)
 
 
 class TTSProvider(ABC):

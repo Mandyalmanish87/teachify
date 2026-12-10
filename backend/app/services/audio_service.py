@@ -260,6 +260,7 @@ class AudioService:
                 narration_text=prepared.narration_text,
                 narration_hash=prepared.narration_hash,
                 voice_config_hash=voice_cfg_hash,
+                boundaries=synth.boundaries,
             )
 
     def _collect_target_items(

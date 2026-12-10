@@ -4,6 +4,8 @@ import {
   Loader2,
   Pause,
   Play,
+  RotateCcw,
+  RotateCw,
   SlidersHorizontal,
   Sparkles,
   Square,
@@ -18,6 +20,8 @@ import type {
   NarrationStyle,
   SegmentAudioMetadata,
 } from '../../types/audio'
+import type { SyncClassroomMode, TeachingTimeline } from '../../types/timeline'
+import { RichMathText } from '../Math/RichMathText'
 
 interface LectureAudioBarProps {
   capabilities: AudioCapabilitiesResponse | null
@@ -26,6 +30,9 @@ interface LectureAudioBarProps {
   activeSegmentIsCheckpoint: boolean
   activeAudio: SegmentAudioMetadata | null
   activePartLabel: string | null
+  activeTimeline?: TeachingTimeline | null
+  syncMode: SyncClassroomMode
+  activeCuePhrase?: string | null
   isPlaying: boolean
   isMuted: boolean
   generatingSegmentAudio: boolean
@@ -36,10 +43,12 @@ interface LectureAudioBarProps {
   durationSeconds: number
   audioError: string
   voicePrefs: AudioVoicePreferences
+  onChangeSyncMode: (mode: SyncClassroomMode) => void
   onPlayOrPauseSegment: () => void
   onStopAudio: () => void
   onToggleMute: () => void
   onSeek: (nextSeconds: number) => void
+  onSeekDelta: (deltaSeconds: number) => void
   onChangePlaybackRate: (nextRate: number) => void
   onUpdateVoicePrefs: (patch: Partial<AudioVoicePreferences>) => void
   onGenerateFullLectureAudio: () => void
@@ -69,6 +78,9 @@ export function LectureAudioBar({
   activeSegmentIsCheckpoint,
   activeAudio,
   activePartLabel,
+  activeTimeline = null,
+  syncMode,
+  activeCuePhrase = null,
   isPlaying,
   isMuted,
   generatingSegmentAudio,
@@ -79,10 +91,12 @@ export function LectureAudioBar({
   durationSeconds,
   audioError,
   voicePrefs,
+  onChangeSyncMode,
   onPlayOrPauseSegment,
   onStopAudio,
   onToggleMute,
   onSeek,
+  onSeekDelta,
   onChangePlaybackRate,
   onUpdateVoicePrefs,
   onGenerateFullLectureAudio,
@@ -117,7 +131,59 @@ export function LectureAudioBar({
       aria-label="Teacher audio narration controls"
       className="space-y-3 rounded-xl border border-[#ded8ca] bg-[#f8f6f0] p-3.5 sm:p-4"
     >
-      {/* Top Row: Play/Pause, Stop, Seek Scrubber, Speed, Voice Settings, Generate Lecture Audio */}
+      {/* Classroom Synchronization Mode Switcher */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#e7e2d5] pb-2.5">
+        <div
+          role="group"
+          aria-label="Classroom playback mode"
+          className="inline-flex items-center rounded-xl border border-[#ded8ca] bg-white p-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={syncMode === 'synchronized'}
+            onClick={() => onChangeSyncMode('synchronized')}
+            className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+              syncMode === 'synchronized'
+                ? 'bg-[#2d3b31] text-[#fcfbf7]'
+                : 'text-[#4d5247] hover:text-[#1f241d]'
+            }`}
+          >
+            Synchronized Classroom
+          </button>
+          <button
+            type="button"
+            aria-pressed={syncMode === 'manual'}
+            onClick={() => onChangeSyncMode('manual')}
+            className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+              syncMode === 'manual'
+                ? 'bg-[#2d3b31] text-[#fcfbf7]'
+                : 'text-[#4d5247] hover:text-[#1f241d]'
+            }`}
+          >
+            Manual Classroom
+          </button>
+        </div>
+
+        {activeTimeline && (
+          <span
+            title={activeTimeline.alignment_note}
+            className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] ${
+              activeTimeline.synchronization_status === 'synced'
+                ? 'border-[#cedcc9] bg-[#eef5ed] text-[#2e5231]'
+                : 'border-[#e7d6be] bg-[#faf3e6] text-[#84531d]'
+            }`}
+          >
+            {activeTimeline.alignment_method === 'provider_sentence_boundary' ||
+            activeTimeline.alignment_method === 'provider_word_boundary'
+              ? 'Provider Boundary Sync'
+              : activeTimeline.synchronization_status === 'missing_audio'
+                ? 'Fallback Pacing (No Audio)'
+                : 'Estimated Duration Sync'}
+          </span>
+        )}
+      </div>
+
+      {/* Top Row: Play/Pause, Stop, Seek Back/Fwd, Speed, Voice Settings, Generate Lecture Audio */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <button
@@ -154,16 +220,40 @@ export function LectureAudioBar({
           </button>
 
           {(isPlaying || currentTimeSeconds > 0 || activeAudio) && (
-            <button
-              type="button"
-              onClick={onStopAudio}
-              disabled={!isPlaying && currentTimeSeconds <= 0}
-              aria-label="Stop narration playback"
-              className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#d6cfc0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3c4036] hover:border-[#2d3b31] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Square className="h-3 w-3" />
-              <span>Stop</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => onSeekDelta(-10)}
+                aria-label="Seek backward 10 seconds"
+                className="inline-flex cursor-pointer items-center gap-0.5 rounded-xl border border-[#d6cfc0] bg-white px-2 py-1.5 font-mono text-[11px] font-medium text-[#3c4036] hover:border-[#2d3b31]"
+                title="Rewind 10s"
+              >
+                <RotateCcw className="h-3 w-3" />
+                <span>-10s</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onSeekDelta(10)}
+                aria-label="Seek forward 10 seconds"
+                className="inline-flex cursor-pointer items-center gap-0.5 rounded-xl border border-[#d6cfc0] bg-white px-2 py-1.5 font-mono text-[11px] font-medium text-[#3c4036] hover:border-[#2d3b31]"
+                title="Forward 10s"
+              >
+                <span>+10s</span>
+                <RotateCw className="h-3 w-3" />
+              </button>
+
+              <button
+                type="button"
+                onClick={onStopAudio}
+                disabled={!isPlaying && currentTimeSeconds <= 0}
+                aria-label="Stop narration playback"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[#d6cfc0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#3c4036] hover:border-[#2d3b31] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Square className="h-3 w-3" />
+                <span>Stop</span>
+              </button>
+            </>
           )}
 
           <button
@@ -302,6 +392,18 @@ export function LectureAudioBar({
                 Normalized Spoken Narration Text
               </span>
               {activeAudio.narration_text}
+            </div>
+          )}
+
+          {syncMode === 'synchronized' && activeCuePhrase && (
+            <div
+              aria-live="polite"
+              className="rounded-lg border border-[#dce4dc] bg-[#f1f6f1] px-3 py-1.5 text-xs text-[#263827]"
+            >
+              <span className="font-mono text-[9.5px] font-semibold tracking-[0.06em] text-[#355c37] uppercase">
+                Active Teaching Step:{' '}
+              </span>
+              <RichMathText text={activeCuePhrase} inlineOnly />
             </div>
           )}
         </div>

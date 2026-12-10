@@ -94,6 +94,7 @@ def write_audio_bytes_atomic(audio_root: Path, storage_key: str, data: bytes) ->
 
 
 def _row_to_audio_metadata(row, *, cached: bool = False) -> SegmentAudioMetadata:
+    raw_boundaries = row["boundaries_json"] if "boundaries_json" in row.keys() else "[]"
     return SegmentAudioMetadata(
         audio_id=str(row["id"]),
         document_id=str(row["document_id"]),
@@ -116,6 +117,7 @@ def _row_to_audio_metadata(row, *, cached: bool = False) -> SegmentAudioMetadata
         error_message=row["error_message"],
         audio_url=f"/api/audio/{row['id']}/stream",
         cached=cached,
+        boundaries=json.loads(raw_boundaries or "[]"),
         created_at=str(row["created_at"]),
         updated_at=str(row["updated_at"]),
     )
@@ -223,8 +225,16 @@ class AudioRepository:
         narration_text: str,
         narration_hash: str,
         voice_config_hash: str,
+        boundaries: list | None = None,
     ) -> SegmentAudioMetadata:
         now = _utc_now_iso()
+        serialized_boundaries = json.dumps(
+            [
+                b.model_dump() if hasattr(b, "model_dump") else dict(b)
+                for b in (boundaries or [])
+            ],
+            ensure_ascii=False,
+        )
         with get_connection(self._db_path) as conn:
             conn.execute(
                 """
@@ -232,9 +242,9 @@ class AudioRepository:
                     id, document_id, lecture_id, section_id, segment_id, part,
                     provider, voice, style, speaking_rate, audio_format, mime_type,
                     storage_key, byte_size, duration_seconds, narration_text,
-                    narration_hash, voice_config_hash, status, error_message,
+                    narration_hash, voice_config_hash, boundaries_json, status, error_message,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', NULL, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'completed', NULL, ?, ?)
                 ON CONFLICT(segment_id, part, voice_config_hash) DO UPDATE SET
                     id = excluded.id,
                     provider = excluded.provider,
@@ -248,6 +258,7 @@ class AudioRepository:
                     duration_seconds = excluded.duration_seconds,
                     narration_text = excluded.narration_text,
                     narration_hash = excluded.narration_hash,
+                    boundaries_json = excluded.boundaries_json,
                     status = 'completed',
                     error_message = NULL,
                     updated_at = excluded.updated_at
@@ -271,6 +282,7 @@ class AudioRepository:
                     narration_text,
                     narration_hash,
                     voice_config_hash,
+                    serialized_boundaries,
                     now,
                     now,
                 ),

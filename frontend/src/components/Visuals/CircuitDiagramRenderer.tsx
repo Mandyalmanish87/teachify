@@ -5,6 +5,7 @@ import type { CircuitComponent, CircuitDiagramPayload, CircuitNode } from '../..
 interface CircuitDiagramRendererProps {
   payload: CircuitDiagramPayload
   compact?: boolean
+  highlightedIds?: string[]
 }
 
 function renderComponentSymbol(
@@ -232,9 +233,14 @@ function renderComponentSymbol(
   }
 }
 
-export function CircuitDiagramRenderer({ payload, compact = false }: CircuitDiagramRendererProps) {
+export function CircuitDiagramRenderer({
+  payload,
+  compact = false,
+  highlightedIds = [],
+}: CircuitDiagramRendererProps) {
   const markerUid = useId().replace(/:/g, '_')
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const highlightedSet = useMemo(() => new Set(highlightedIds), [highlightedIds])
 
   const nodeMap = useMemo(() => new Map(payload.nodes.map((n) => [n.id, n])), [payload.nodes])
 
@@ -349,7 +355,13 @@ export function CircuitDiagramRenderer({ payload, compact = false }: CircuitDiag
                 className="cursor-pointer"
                 onClick={() => setSelectedId(comp.id)}
               >
-                {renderComponentSymbol(comp, fromN, toN, ctrlN, selectedId === comp.id)}
+                {renderComponentSymbol(
+                  comp,
+                  fromN,
+                  toN,
+                  ctrlN,
+                  selectedId === comp.id || highlightedSet.has(comp.id),
+                )}
               </g>
             )
           })}

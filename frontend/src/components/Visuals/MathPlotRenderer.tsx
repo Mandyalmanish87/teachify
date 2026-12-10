@@ -15,6 +15,7 @@ const PLOT_COLORS: Record<string, string> = {
 interface MathPlotRendererProps {
   payload: MathPlotPayload
   compact?: boolean
+  highlightedIds?: string[]
 }
 
 function niceTicks(min: number, max: number, targetCount = 5): number[] {
@@ -34,8 +35,13 @@ function niceTicks(min: number, max: number, targetCount = 5): number[] {
   return ticks
 }
 
-export function MathPlotRenderer({ payload, compact = false }: MathPlotRendererProps) {
+export function MathPlotRenderer({
+  payload,
+  compact = false,
+  highlightedIds = [],
+}: MathPlotRendererProps) {
   const clipUid = useId().replace(/:/g, '_')
+  const highlightedSet = useMemo(() => new Set(highlightedIds), [highlightedIds])
   const baseX = payload.x_range
   const baseY = payload.y_range
   const [xRange, setXRange] = useState<[number, number]>(baseX)
@@ -385,14 +391,25 @@ export function MathPlotRenderer({ payload, compact = false }: MathPlotRendererP
                 )
               }
               if (ann.kind === 'region') return null
+              const isHl = highlightedSet.has(ann.id)
               return (
                 <g key={ann.id} data-plot-annotation={ann.id}>
+                  {isHl && (
+                    <circle
+                      cx={px}
+                      cy={py}
+                      r={10}
+                      fill="rgba(184, 93, 56, 0.22)"
+                      stroke="#b85d38"
+                      strokeWidth={1.5}
+                    />
+                  )}
                   <circle
                     cx={px}
                     cy={py}
-                    r={ann.kind === 'intersection' ? 5.5 : 4.5}
+                    r={isHl ? 6.5 : ann.kind === 'intersection' ? 5.5 : 4.5}
                     fill={ann.kind === 'intersection' ? '#fff' : color}
-                    stroke={color}
+                    stroke={isHl ? '#1f241d' : color}
                     strokeWidth={2}
                     className="cursor-pointer"
                     onClick={() => setInspectedPoint({ x: ann.x, y: ann.y, seriesLabel: ann.label })}
