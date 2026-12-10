@@ -659,6 +659,137 @@ CREATE INDEX IF NOT EXISTS idx_teaching_timelines_lecture
 
 CREATE INDEX IF NOT EXISTS idx_teaching_cues_order
     ON teaching_cues(timeline_id, sequence_number ASC);
+
+CREATE TABLE IF NOT EXISTS quizzes (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    curriculum_id TEXT REFERENCES curricula(id) ON DELETE SET NULL,
+    lesson_id TEXT REFERENCES curriculum_lessons(id) ON DELETE SET NULL,
+    lecture_id TEXT REFERENCES lectures(id) ON DELETE SET NULL,
+    topic_ids_json TEXT NOT NULL DEFAULT '[]',
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    preset TEXT NOT NULL DEFAULT 'topic_10',
+    scope TEXT NOT NULL DEFAULT 'topic',
+    difficulty TEXT NOT NULL DEFAULT 'mixed',
+    default_mode TEXT NOT NULL DEFAULT 'practice',
+    question_count INTEGER NOT NULL DEFAULT 0,
+    total_points REAL NOT NULL DEFAULT 0,
+    time_limit_seconds INTEGER,
+    negative_marking_enabled INTEGER NOT NULL DEFAULT 0,
+    negative_marking_fraction REAL NOT NULL DEFAULT 0.25,
+    randomize_question_order INTEGER NOT NULL DEFAULT 0,
+    randomize_option_order INTEGER NOT NULL DEFAULT 0,
+    question_types_json TEXT NOT NULL DEFAULT '[]',
+    focus_prompt TEXT NOT NULL DEFAULT '',
+    source_signature TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'ready',
+    provider TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL DEFAULT '',
+    generation_note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS quiz_questions (
+    id TEXT PRIMARY KEY,
+    quiz_id TEXT NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    question_type TEXT NOT NULL,
+    difficulty TEXT NOT NULL,
+    points REAL NOT NULL DEFAULT 1.0,
+    negative_points REAL NOT NULL DEFAULT 0.0,
+    prompt TEXT NOT NULL,
+    prompt_latex TEXT,
+    visual_component_json TEXT,
+    topic_id TEXT,
+    topic_title TEXT NOT NULL DEFAULT '',
+    concept_ids_json TEXT NOT NULL DEFAULT '[]',
+    equation_ids_json TEXT NOT NULL DEFAULT '[]',
+    options_json TEXT NOT NULL DEFAULT '[]',
+    blanks_json TEXT NOT NULL DEFAULT '[]',
+    hint TEXT NOT NULL DEFAULT '',
+    answer_key_json TEXT NOT NULL,
+    explanation_json TEXT NOT NULL,
+    source_refs_json TEXT NOT NULL DEFAULT '[]',
+    lecture_id TEXT,
+    lecture_segment_id TEXT,
+    question_hash TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS quiz_attempts (
+    id TEXT PRIMARY KEY,
+    quiz_id TEXT NOT NULL REFERENCES quizzes(id) ON DELETE CASCADE,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    mode TEXT NOT NULL DEFAULT 'practice',
+    status TEXT NOT NULL DEFAULT 'in_progress',
+    parent_attempt_id TEXT,
+    retry_filter TEXT NOT NULL DEFAULT 'all',
+    question_order_json TEXT NOT NULL DEFAULT '[]',
+    option_orders_json TEXT NOT NULL DEFAULT '{}',
+    time_limit_seconds INTEGER,
+    started_at TEXT NOT NULL,
+    expires_at TEXT,
+    submitted_at TEXT,
+    elapsed_seconds INTEGER NOT NULL DEFAULT 0,
+    score REAL,
+    max_score REAL NOT NULL DEFAULT 0,
+    accuracy_percent REAL,
+    correct_count INTEGER NOT NULL DEFAULT 0,
+    partial_count INTEGER NOT NULL DEFAULT 0,
+    wrong_count INTEGER NOT NULL DEFAULT 0,
+    unanswered_count INTEGER NOT NULL DEFAULT 0,
+    negative_deductions REAL NOT NULL DEFAULT 0,
+    auto_submitted INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS quiz_answers (
+    id TEXT PRIMARY KEY,
+    attempt_id TEXT NOT NULL REFERENCES quiz_attempts(id) ON DELETE CASCADE,
+    question_id TEXT NOT NULL REFERENCES quiz_questions(id) ON DELETE CASCADE,
+    response_json TEXT NOT NULL DEFAULT '{}',
+    flagged_for_review INTEGER NOT NULL DEFAULT 0,
+    checked_in_practice INTEGER NOT NULL DEFAULT 0,
+    is_correct INTEGER,
+    is_partial INTEGER NOT NULL DEFAULT 0,
+    earned_points REAL,
+    grading_method TEXT NOT NULL DEFAULT '',
+    grading_feedback TEXT NOT NULL DEFAULT '',
+    time_spent_seconds INTEGER NOT NULL DEFAULT 0,
+    answered_at TEXT,
+    updated_at TEXT NOT NULL,
+    UNIQUE(attempt_id, question_id)
+);
+
+CREATE TABLE IF NOT EXISTS quiz_generation_jobs (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    quiz_id TEXT REFERENCES quizzes(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'completed',
+    total_requested INTEGER NOT NULL DEFAULT 0,
+    generated_count INTEGER NOT NULL DEFAULT 0,
+    error_message TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_quizzes_document
+    ON quizzes(document_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_quiz_questions_order
+    ON quiz_questions(quiz_id, order_index ASC);
+
+CREATE INDEX IF NOT EXISTS idx_quiz_attempts_quiz
+    ON quiz_attempts(quiz_id, started_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_quiz_attempts_document
+    ON quiz_attempts(document_id, started_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_quiz_answers_attempt
+    ON quiz_answers(attempt_id, question_id);
 """
 
 

@@ -4,6 +4,7 @@ import {
   BookMarked,
   BookOpen,
   BookOpenText,
+  ClipboardCheck,
   Layers,
   Loader2,
   Presentation,
@@ -47,6 +48,7 @@ import { generateWhiteboardScene } from '../../api/whiteboard'
 import type { WhiteboardFrameScene, WhiteboardSceneSequence } from '../../types/whiteboard'
 import { DocumentOverview } from '../DocumentOverview'
 import { KnowledgeExplorer } from '../Knowledge/KnowledgeExplorer'
+import { QuizWorkspace } from '../Quiz/QuizWorkspace'
 import { LessonGeneratorCard } from '../LessonPlanner/LessonGeneratorCard'
 import { LessonPlanPanel } from '../LessonPlanner/LessonPlanPanel'
 import { PageTextExplorer } from '../PageTextExplorer'
@@ -59,7 +61,80 @@ import {
 } from './whiteboardSceneReducer'
 import { buildBoardFrames } from './whiteboardSteps'
 
-export type ClassroomSubTab = 'whiteboard' | 'lecture' | 'curriculum' | 'knowledge' | 'source'
+export type ClassroomSubTab =
+  | 'whiteboard'
+  | 'lecture'
+  | 'quiz'
+  | 'curriculum'
+  | 'knowledge'
+  | 'source'
+
+function documentToFallbackTutorPlan(doc: DocumentDetail): LessonPlan {
+  const firstPage = doc.pages[0]?.page_number ?? 1
+  const title = doc.metadata.title || doc.filename
+  return {
+    lesson_id: `doc_quiz_${doc.document_id}`,
+    document_id: doc.document_id,
+    document_title: title,
+    document_type: 'other',
+    subject: doc.metadata.subject || 'Document Study',
+    overview: `Grounded review and assessment for ${doc.filename}.`,
+    teaching_sequence_rationale: `Grounded review and assessment for ${doc.filename}.`,
+    source_refs: [
+      {
+        document_id: doc.document_id,
+        page_number: firstPage,
+        section_id: doc.sections[0]?.id ?? null,
+        quote_snippet: '',
+      },
+    ],
+    generation_metadata: {
+      provider: 'local',
+      model: 'local',
+      latency_ms: 0,
+      selected_section_id: doc.sections[0]?.id ?? null,
+      context_strategy: 'full_document',
+      pages_used: [firstPage],
+      context_truncated: false,
+      input_tokens: null,
+      output_tokens: null,
+      reused_cached: false,
+    },
+    created_at: doc.created_at,
+    topics: [
+      {
+        id: doc.sections[0]?.id ?? `top_${doc.document_id}`,
+        order_index: 0,
+        title,
+        summary: `Source-grounded study assistance for ${doc.filename}.`,
+        supplementary_guidance: '',
+        subtopics: [],
+        estimated_minutes: 10,
+        prerequisites: [],
+        teaching_strategy: {
+          approach: 'Source-guided Q&A',
+          rationale: 'Connects quiz answers to PDF passages.',
+          pacing_minutes: 10,
+          adaptation_notes: '',
+        },
+        learning_objectives: [],
+        key_concepts: [],
+        equations: [],
+        examples: [],
+        visual_suggestions: [],
+        quiz_questions: [],
+        source_refs: [
+          {
+            document_id: doc.document_id,
+            page_number: firstPage,
+            section_id: doc.sections[0]?.id ?? null,
+            quote_snippet: '',
+          },
+        ],
+      },
+    ],
+  }
+}
 
 function lectureToFallbackTutorPlan(lec: Lecture): LessonPlan {
   const firstRefs = lec.sections[0]?.source_refs.length
@@ -234,6 +309,7 @@ export function ClassroomView({
   const [externalTutorPrompt, setExternalTutorPrompt] = useState<{
     prompt: string
     nonce: number
+    startNewChat?: boolean
   } | null>(null)
 
   const activeTopicIndex = useMemo(() => {
@@ -709,6 +785,21 @@ export function ClassroomView({
             <button
               type="button"
               role="tab"
+              aria-selected={subTab === 'quiz'}
+              onClick={() => onChangeSubTab('quiz')}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                subTab === 'quiz'
+                  ? 'bg-[#2d3b31] text-[#fcfbf7]'
+                  : 'text-[#4d5247] hover:bg-[#e8e3d6]'
+              }`}
+            >
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              <span>Practice &amp; Quizzes</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
               aria-selected={subTab === 'curriculum'}
               onClick={() => onChangeSubTab('curriculum')}
               className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
@@ -967,6 +1058,78 @@ export function ClassroomView({
                 onFocusRegenerate={async (question) => {
                   await onGenerate({
                     selectedSectionId: tutorPlan.generation_metadata.selected_section_id,
+                    preferences: {
+                      learning_goal: question,
+                      target_level: 'auto',
+                      pacing: 'balanced',
+                      focus_notes: `Student follow-up question: ${question}`,
+                    },
+                    forceRegenerate: true,
+                  })
+                }}
+              />
+            )
+          })()}
+        </div>
+      )}
+
+      {/* Main Experience 1.75: Day 16 Practice & Quizzes + Synchronized Tutor */}
+      {subTab === 'quiz' && (
+        <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.75fr)_minmax(330px,1fr)]">
+          <QuizWorkspace
+            documentId={document.document_id}
+            documentFilename={document.filename}
+            sections={document.sections}
+            topics={knowledge?.chapters.flatMap((ch) => ch.topics) ?? []}
+            curriculumLessons={curriculum?.lessons ?? []}
+            lectures={lectures}
+            activeLectureId={activeLecture?.id ?? lectures[0]?.id ?? null}
+            activeCurriculumId={curriculum?.id ?? null}
+            activeLessonId={activeLecture?.lesson_id ?? curriculum?.lessons[0]?.id ?? null}
+            onInspectPage={onInspectPage}
+            onAskTutor={(prompt) =>
+              setExternalTutorPrompt((prev) => ({
+                prompt,
+                nonce: (prev?.nonce ?? 0) + 1,
+                startNewChat: true,
+              }))
+            }
+            onJumpToLecture={(segmentId) => {
+              if (segmentId) setActiveLectureSegmentId(segmentId)
+              onChangeSubTab('lecture')
+            }}
+          />
+
+          {(() => {
+            const quizTutorPlan =
+              activeLesson ??
+              (activeLecture
+                ? lectureToFallbackTutorPlan(activeLecture)
+                : documentToFallbackTutorPlan(document))
+            const quizTutorTopic =
+              (activeLesson ? activeTopic : null) ?? quizTutorPlan.topics[0]
+            return (
+              <TutorPanel
+                document={document}
+                curriculumId={curriculum?.id ?? null}
+                lesson={quizTutorPlan}
+                activeTopic={quizTutorTopic}
+                sections={document.sections}
+                frames={frames}
+                activeStepIndex={stepIndex}
+                whiteboardContext={null}
+                lectureContext={lectureContext}
+                externalPromptRequest={externalTutorPrompt}
+                generating={generatingLesson || generatingLecture}
+                onSelectTopic={onSelectTopic}
+                onSelectStep={(idx) => {
+                  setIsPlaying(false)
+                  setStepIndex(idx)
+                }}
+                onInspectPage={onInspectPage}
+                onFocusRegenerate={async (question) => {
+                  await onGenerate({
+                    selectedSectionId: quizTutorPlan.generation_metadata.selected_section_id,
                     preferences: {
                       learning_goal: question,
                       target_level: 'auto',

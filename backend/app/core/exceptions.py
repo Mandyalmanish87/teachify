@@ -380,6 +380,50 @@ class TimelineValidationError(AppError):
         )
 
 
+class QuizNotFoundError(AppError):
+    """Raised when a requested quiz ID does not exist."""
+
+    def __init__(self, quiz_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="quiz_not_found",
+            detail=f"Quiz '{quiz_id}' was not found.",
+        )
+
+
+class QuizAttemptNotFoundError(AppError):
+    """Raised when a requested quiz attempt ID does not exist."""
+
+    def __init__(self, attempt_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="quiz_attempt_not_found",
+            detail=f"Quiz attempt '{attempt_id}' was not found.",
+        )
+
+
+class QuizAttemptSubmittedError(AppError):
+    """Raised when mutating or re-submitting a finalized quiz attempt, or reading unsubmitted assessment results."""
+
+    def __init__(self, detail: str = "This quiz attempt has already been submitted and answers are locked.") -> None:
+        super().__init__(
+            status_code=409,
+            code="quiz_attempt_conflict",
+            detail=detail,
+        )
+
+
+class QuizValidationError(AppError):
+    """Raised when quiz configuration, questions, or submissions fail integrity checks."""
+
+    def __init__(self, detail: str) -> None:
+        super().__init__(
+            status_code=422,
+            code="quiz_validation_error",
+            detail=detail,
+        )
+
+
 async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
     """Serialize domain errors cleanly while keeping standard `detail` compatibility."""
     return JSONResponse(

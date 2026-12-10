@@ -12,6 +12,7 @@ from app.db.evidence_repository import EvidenceRepository
 from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lecture_repository import LectureRepository
 from app.db.lesson_repository import LessonRepository
+from app.db.quiz_repository import QuizRepository
 from app.db.whiteboard_repository import WhiteboardRepository
 from app.services.audio_service import AudioService
 from app.services.conversation_service import ConversationTutorService
@@ -22,6 +23,7 @@ from app.services.document_understanding import DocumentUnderstandingService
 from app.services.grounded_qa import GroundedQAService
 from app.services.lecture_generator import LectureGeneratorService
 from app.services.lesson_planner import LessonPlannerService
+from app.services.quiz_service import QuizService
 from app.services.whiteboard_service import WhiteboardService
 
 
@@ -134,3 +136,13 @@ def get_timeline_repository(request: Request) -> TimelineRepository:
 def get_sync_timeline_service(request: Request) -> SyncTimelineService:
     """Return the Day 15 audio & whiteboard synchronization service."""
     return request.app.state.sync_timeline_service
+
+
+def get_quiz_repository(request: Request) -> QuizRepository:
+    """Return the Day 16 quiz SQLite repository."""
+    return request.app.state.quiz_repository
+
+
+def get_quiz_service(request: Request) -> QuizService:
+    """Return the Day 16 source-grounded quiz & assessment service."""
+    return request.app.state.quiz_service

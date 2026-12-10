@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import ai, audio, conversations, curricula, documents, health, knowledge, lectures, lessons, timelines, whiteboard
+from app.api.routes import ai, audio, conversations, curricula, documents, health, knowledge, lectures, lessons, quizzes, timelines, whiteboard
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, app_error_handler
 from app.db.audio_repository import AudioRepository
@@ -18,6 +18,7 @@ from app.db.evidence_repository import EvidenceRepository
 from app.db.knowledge_repository import KnowledgeRepository
 from app.db.lecture_repository import LectureRepository
 from app.db.lesson_repository import LessonRepository
+from app.db.quiz_repository import QuizRepository
 from app.db.whiteboard_repository import WhiteboardRepository
 from app.providers.base import AIProvider
 from app.providers.registry import create_ai_provider
@@ -33,6 +34,7 @@ from app.services.document_understanding import DocumentUnderstandingService
 from app.services.grounded_qa import GroundedQAService
 from app.services.lecture_generator import LectureGeneratorService
 from app.services.lesson_planner import LessonPlannerService
+from app.services.quiz_service import QuizService
 from app.services.whiteboard_service import WhiteboardService
 
 
@@ -143,6 +145,17 @@ def create_app(
             whiteboard_repository=whiteboard_repo,
             timeline_repository=timeline_repo,
         )
+        quiz_repo = QuizRepository(db_path=db_path)
+        quiz_service = QuizService(
+            ai_provider=resolved_provider,
+            context_builder=context_builder,
+            document_repository=doc_repository,
+            quiz_repository=quiz_repo,
+            evidence_repository=evidence_repo,
+            knowledge_repository=knowledge_repo,
+            curriculum_repository=curriculum_repo,
+            lecture_repository=lecture_repo,
+        )
 
         application.state.settings = resolved_settings
         application.state.document_repository = doc_repository
@@ -165,6 +178,8 @@ def create_app(
         application.state.audio_service = audio_service
         application.state.timeline_repository = timeline_repo
         application.state.sync_timeline_service = sync_timeline_service
+        application.state.quiz_repository = quiz_repo
+        application.state.quiz_service = quiz_service
         try:
             yield
         finally:
@@ -197,6 +212,7 @@ def create_app(
     application.include_router(lectures.router, prefix="/api")
     application.include_router(audio.router, prefix="/api")
     application.include_router(timelines.router, prefix="/api")
+    application.include_router(quizzes.router, prefix="/api")
     return application
 
 

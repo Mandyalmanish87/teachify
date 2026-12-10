@@ -64,7 +64,7 @@ interface TutorPanelProps {
   activeStepIndex: number
   whiteboardContext?: WhiteboardContextSnapshot | null
   lectureContext?: LectureContextSnapshot | null
-  externalPromptRequest?: { prompt: string; nonce: number } | null
+  externalPromptRequest?: { prompt: string; nonce: number; startNewChat?: boolean } | null
   generating: boolean
   onSelectTopic: (topicId: string) => void
   onSelectStep: (index: number) => void
@@ -785,6 +785,7 @@ export function TutorPanel({
   async function runGroundedAsk(
     overrideQuestion?: string,
     reuseClientRequestId?: string,
+    startNewChat?: boolean,
   ) {
     const q = (overrideQuestion ?? followUp).trim()
     if (!q || askingAI) return
@@ -824,7 +825,7 @@ export function TutorPanel({
         return
       }
 
-      let targetConvId = activeConversationId
+      let targetConvId = startNewChat ? null : activeConversationId
       if (!targetConvId) {
         const created = await createConversation({
           document_id: document.document_id,
@@ -835,6 +836,9 @@ export function TutorPanel({
         })
         targetConvId = created.id
         setActiveConversationId(created.id)
+        if (startNewChat) {
+          setMessages([])
+        }
         setConversations((prev) => [created, ...prev])
       }
 
@@ -943,7 +947,11 @@ export function TutorPanel({
     ) {
       lastHandledNonceRef.current = externalPromptRequest.nonce
       setFollowUp(externalPromptRequest.prompt.trim())
-      void runGroundedAsk(externalPromptRequest.prompt.trim())
+      void runGroundedAsk(
+        externalPromptRequest.prompt.trim(),
+        undefined,
+        Boolean(externalPromptRequest.startNewChat),
+      )
     }
   }, [externalPromptRequest])
 
