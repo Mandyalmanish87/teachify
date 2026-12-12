@@ -868,6 +868,90 @@ CREATE TABLE IF NOT EXISTS user_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_user_sessions_user
     ON user_sessions(user_id, expires_at DESC);
+
+CREATE TABLE IF NOT EXISTS classroom_decks (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL DEFAULT 'local',
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    subject TEXT NOT NULL DEFAULT '',
+    target_depth TEXT NOT NULL DEFAULT 'balanced',
+    status TEXT NOT NULL DEFAULT 'draft',
+    schema_version TEXT NOT NULL DEFAULT '1.0',
+    outline_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS classroom_scenes (
+    id TEXT PRIMARY KEY,
+    deck_id TEXT NOT NULL REFERENCES classroom_decks(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL DEFAULT 'local',
+    position INTEGER NOT NULL,
+    scene_type TEXT NOT NULL,
+    scene_json TEXT NOT NULL,
+    generation_status TEXT NOT NULL DEFAULT 'pending',
+    error_message TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(deck_id, position)
+);
+
+CREATE TABLE IF NOT EXISTS classroom_generation_runs (
+    id TEXT PRIMARY KEY,
+    deck_id TEXT NOT NULL REFERENCES classroom_decks(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL DEFAULT 'local',
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    idempotency_key TEXT,
+    request_signature TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'queued',
+    current_stage TEXT NOT NULL DEFAULT 'queued',
+    resume_stage TEXT NOT NULL DEFAULT 'analyzing',
+    progress INTEGER NOT NULL DEFAULT 0,
+    total_scenes INTEGER NOT NULL DEFAULT 0,
+    completed_scenes INTEGER NOT NULL DEFAULT 0,
+    failed_scenes INTEGER NOT NULL DEFAULT 0,
+    outline_json TEXT NOT NULL DEFAULT '[]',
+    preferences_json TEXT NOT NULL DEFAULT '{}',
+    error_code TEXT NOT NULL DEFAULT '',
+    error_message TEXT NOT NULL DEFAULT '',
+    retry_count INTEGER NOT NULL DEFAULT 0,
+    lease_owner TEXT NOT NULL DEFAULT '',
+    heartbeat_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS generation_run_events (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL REFERENCES classroom_generation_runs(id) ON DELETE CASCADE,
+    sequence_number INTEGER NOT NULL,
+    event_type TEXT NOT NULL,
+    event_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(run_id, sequence_number)
+);
+
+CREATE INDEX IF NOT EXISTS idx_classroom_decks_owner_doc
+    ON classroom_decks(owner_id, document_id, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_classroom_scenes_deck_pos
+    ON classroom_scenes(deck_id, position ASC);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_classroom_runs_owner_idemp
+    ON classroom_generation_runs(owner_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL AND idempotency_key != '';
+
+CREATE INDEX IF NOT EXISTS idx_classroom_runs_owner_status
+    ON classroom_generation_runs(owner_id, status, updated_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_classroom_runs_doc
+    ON classroom_generation_runs(document_id, created_at DESC);
+
+CREATE INDEX IF NOT EXISTS idx_run_events_run_seq
+    ON generation_run_events(run_id, sequence_number ASC);
 """
 
 

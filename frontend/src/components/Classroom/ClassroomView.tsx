@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
   Bookmark,
@@ -11,8 +11,9 @@ import {
   NotebookPen,
   Presentation,
   SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react'
-import type { DocumentDetail } from '../../types/document'
+import type { DocumentDetail, DocumentSummary } from '../../types/document'
 import type {
   Curriculum,
   CurriculumGenerationStatus,
@@ -45,13 +46,9 @@ import {
   regenerateLecture,
   updateLectureProgress,
 } from '../../api/lectures'
-import { CurriculumPanel } from '../Curriculum/CurriculumPanel'
-import { LecturePlayer } from '../Lecture/LecturePlayer'
 import { generateWhiteboardScene } from '../../api/whiteboard'
 import type { WhiteboardFrameScene, WhiteboardSceneSequence } from '../../types/whiteboard'
 import { DocumentOverview } from '../DocumentOverview'
-import { KnowledgeExplorer } from '../Knowledge/KnowledgeExplorer'
-import { QuizWorkspace } from '../Quiz/QuizWorkspace'
 import { LessonNotesPanel } from '../StudyRecords/LessonNotesPanel'
 import { LessonGeneratorCard } from '../LessonPlanner/LessonGeneratorCard'
 import { LessonPlanPanel } from '../LessonPlanner/LessonPlanPanel'
@@ -59,6 +56,32 @@ import { PageTextExplorer } from '../PageTextExplorer'
 import { SectionOutline } from '../SectionOutline'
 import { TeachingWhiteboard } from './TeachingWhiteboard'
 import { TutorPanel } from './TutorPanel'
+
+const CurriculumPanel = lazy(() =>
+  import('../Curriculum/CurriculumPanel').then((m) => ({ default: m.CurriculumPanel })),
+)
+const LecturePlayer = lazy(() =>
+  import('../Lecture/LecturePlayer').then((m) => ({ default: m.LecturePlayer })),
+)
+const KnowledgeExplorer = lazy(() =>
+  import('../Knowledge/KnowledgeExplorer').then((m) => ({ default: m.KnowledgeExplorer })),
+)
+const QuizWorkspace = lazy(() =>
+  import('../Quiz/QuizWorkspace').then((m) => ({ default: m.QuizWorkspace })),
+)
+const ClassroomGenerationPanel = lazy(() =>
+  import('../Scenes/ClassroomGenerationPanel').then((m) => ({
+    default: m.ClassroomGenerationPanel,
+  })),
+)
+
+function TabSuspenseFallback({ label }: { label: string }) {
+  return (
+    <div className="rounded-2xl border border-[#e3ddd0] bg-[#fcfbf7] p-6 text-xs text-[#5c6155]">
+      Loading {label}…
+    </div>
+  )
+}
 import {
   buildWhiteboardContextSnapshot,
   reconstructSceneAtStep,
@@ -66,6 +89,7 @@ import {
 import { buildBoardFrames } from './whiteboardSteps'
 
 export type ClassroomSubTab =
+  | 'scenes'
   | 'whiteboard'
   | 'lecture'
   | 'quiz'
@@ -200,6 +224,7 @@ function lectureToFallbackTutorPlan(lec: Lecture): LessonPlan {
 
 interface ClassroomViewProps {
   document: DocumentDetail | null
+  documents?: DocumentSummary[]
   loadingDetail: boolean
   lessons: LessonSummary[]
   activeLesson: LessonPlan | null
@@ -252,6 +277,7 @@ interface ClassroomViewProps {
 
 export function ClassroomView({
   document,
+  documents = [],
   loadingDetail,
   lessons,
   activeLesson,
@@ -823,6 +849,21 @@ export function ClassroomView({
             <button
               type="button"
               role="tab"
+              aria-selected={subTab === 'scenes'}
+              onClick={() => onChangeSubTab('scenes')}
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
+                subTab === 'scenes'
+                  ? 'bg-[#2d3b31] text-[#fcfbf7]'
+                  : 'text-[#4d5247] hover:bg-[#e8e3d6]'
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>AI Classroom</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
               aria-selected={subTab === 'whiteboard'}
               onClick={() => onChangeSubTab('whiteboard')}
               className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${
@@ -1051,6 +1092,7 @@ export function ClassroomView({
       {/* Main Experience 1.5: Day 13 AI Lecture Mode + Contextual Tutor */}
       {subTab === 'lecture' && (
         <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.75fr)_minmax(330px,1fr)]">
+          <Suspense fallback={<TabSuspenseFallback label="Lecture Player" />}>
           <LecturePlayer
             document={document}
             knowledge={knowledge}
@@ -1090,6 +1132,7 @@ export function ClassroomView({
               }))
             }
           />
+          </Suspense>
 
           {(() => {
             const tutorPlan =
@@ -1146,6 +1189,7 @@ export function ClassroomView({
       {/* Main Experience 1.75: Day 16 Practice & Quizzes + Synchronized Tutor */}
       {subTab === 'quiz' && (
         <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1.75fr)_minmax(330px,1fr)]">
+          <Suspense fallback={<TabSuspenseFallback label="Quiz Workspace" />}>
           <QuizWorkspace
             documentId={document.document_id}
             documentFilename={document.filename}
@@ -1169,6 +1213,7 @@ export function ClassroomView({
               onChangeSubTab('lecture')
             }}
           />
+          </Suspense>
 
           {(() => {
             const quizTutorPlan =
@@ -1218,6 +1263,7 @@ export function ClassroomView({
       {/* Experience 2: Day 7 Curriculum Planner + Quick Staged Lesson Planner */}
       {subTab === 'curriculum' && (
         <div className="space-y-6">
+          <Suspense fallback={<TabSuspenseFallback label="Curriculum Planner" />}>
           <CurriculumPanel
             document={document}
             knowledge={knowledge}
@@ -1248,6 +1294,7 @@ export function ClassroomView({
             }}
             onInspectPage={onInspectPage}
           />
+          </Suspense>
 
           <LessonGeneratorCard
             document={document}
@@ -1273,6 +1320,7 @@ export function ClassroomView({
 
       {/* Experience 2.5: Structured Document Understanding & Knowledge Explorer */}
       {subTab === 'knowledge' && (
+        <Suspense fallback={<TabSuspenseFallback label="Knowledge Explorer" />}>
         <KnowledgeExplorer
           document={document}
           knowledge={knowledge}
@@ -1287,6 +1335,7 @@ export function ClassroomView({
           }}
           onInspectPage={onInspectPage}
         />
+        </Suspense>
       )}
 
       {/* Experience 3: Source Document Reader & Citations */}
@@ -1405,6 +1454,18 @@ export function ClassroomView({
           </div>
         </div>
       )}
+
+      {subTab === 'scenes' && (
+        <Suspense fallback={<TabSuspenseFallback label="Interactive Classroom Scenes" />}>
+          <ClassroomGenerationPanel
+            initialDocumentId={document.document_id}
+            documents={documents.length > 0 ? documents : [document]}
+            sections={document.sections}
+            onInspectPage={onInspectPage}
+          />
+        </Suspense>
+      )}
+
       {notesOpen && (activeLesson?.lesson_id ?? activeLecture?.lesson_id) && (
         <LessonNotesPanel
           lessonId={activeLesson?.lesson_id ?? activeLecture?.lesson_id ?? ''}

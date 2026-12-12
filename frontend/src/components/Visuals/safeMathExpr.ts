@@ -79,10 +79,17 @@ function tokenize(expr: string): Token[] {
 }
 
 export type CompiledMathFn = (x: number) => number
+export type CompiledParametricMathFn = (env: Record<string, number>) => number
 
 class AstParser {
   private pos = 0
-  constructor(private readonly tokens: Token[]) {}
+  private readonly allowedVars: Set<string>
+  constructor(
+    private readonly tokens: Token[],
+    allowedVars: Iterable<string> = ['x'],
+  ) {
+    this.allowedVars = new Set(allowedVars)
+  }
 
   private peek(): Token | undefined {
     return this.tokens[this.pos]
@@ -94,12 +101,17 @@ class AstParser {
     return tok
   }
 
-  parse(): CompiledMathFn {
+  parseParametric(): CompiledParametricMathFn {
     const fn = this.parseAddSub(0)
     if (this.pos < this.tokens.length) {
       throw new Error(`Unexpected token '${this.tokens[this.pos].value}'.`)
     }
     return fn
+  }
+
+  parse(): CompiledMathFn {
+    const fn = this.parseParametric()
+    return (x: number) => fn({ x })
   }
 
   private checkDepth(depth: number): void {
@@ -108,16 +120,16 @@ class AstParser {
     }
   }
 
-  private parseAddSub(depth: number): CompiledMathFn {
+  private parseAddSub(depth: number): CompiledParametricMathFn {
     this.checkDepth(depth)
-    let left = this.parseMulDiv(depth + 1)
+    let left = this.parseMulDiv(depth)
     while (true) {
       const tok = this.peek()
       if (tok && tok.kind === 'op' && (tok.value === '+' || tok.value === '-')) {
         this.consume()
-        const right = this.parseMulDiv(depth + 1)
+        const right = this.parseMulDiv(depth)
         const prev = left
-        left = tok.value === '+' ? (x) => prev(x) + right(x) : (x) => prev(x) - right(x)
+        left = tok.value === '+' ? (env) => prev(env) + right(env) : (env) => prev(env) - right(env)
       } else {
         break
       }
@@ -125,22 +137,22 @@ class AstParser {
     return left
   }
 
-  private parseMulDiv(depth: number): CompiledMathFn {
+  private parseMulDiv(depth: number): CompiledParametricMathFn {
     this.checkDepth(depth)
-    let left = this.parsePow(depth + 1)
+    let left = this.parsePow(depth)
     while (true) {
       const tok = this.peek()
       if (tok && tok.kind === 'op' && (tok.value === '*' || tok.value === '/')) {
         this.consume()
-        const right = this.parsePow(depth + 1)
+        const right = this.parsePow(depth)
         const prev = left
         if (tok.value === '*') {
-          left = (x) => prev(x) * right(x)
+          left = (env) => prev(env) * right(env)
         } else {
-          left = (x) => {
-            const denom = right(x)
+          left = (env) => {
+            const denom = right(env)
             if (Math.abs(denom) < 1e-12) return Number.NaN
-            return prev(x) / denom
+            return prev(env) / denom
           }
         }
       } else {
@@ -150,16 +162,16 @@ class AstParser {
     return left
   }
 
-  private parsePow(depth: number): CompiledMathFn {
+  private parsePow(depth: number): CompiledParametricMathFn {
     this.checkDepth(depth)
-    const base = this.parseUnary(depth + 1)
+    const base = this.parseUnary(depth)
     const tok = this.peek()
     if (tok && tok.kind === 'op' && tok.value === '^') {
       this.consume()
       const exp = this.parsePow(depth + 1)
-      return (x) => {
-        const av = base(x)
-        const bv = exp(x)
+      return (env) => {
+        const av = base(env)
+        const bv = exp(env)
         if (!Number.isFinite(av) || !Number.isFinite(bv) || Math.abs(bv) > 20) return Number.NaN
         return Math.pow(av, bv)
       }
@@ -167,18 +179,18 @@ class AstParser {
     return base
   }
 
-  private parseUnary(depth: number): CompiledMathFn {
+  private parseUnary(depth: number): CompiledParametricMathFn {
     this.checkDepth(depth)
     const tok = this.peek()
     if (tok && tok.kind === 'op' && (tok.value === '+' || tok.value === '-')) {
       this.consume()
       const inner = this.parseUnary(depth + 1)
-      return tok.value === '-' ? (x) => -inner(x) : inner
+      return tok.value === '-' ? (env) => -inner(env) : inner
     }
-    return this.parsePrimary(depth + 1)
+    return this.parsePrimary(depth)
   }
 
-  private parsePrimary(depth: number): CompiledMathFn {
+  private parsePrimary(depth: number): CompiledParametricMathFn {
     this.checkDepth(depth)
     const tok = this.peek()
     if (!tok) {
@@ -213,8 +225,8 @@ class AstParser {
           }
           this.consume()
           const f = UNARY_FUNCS[lower]
-          return (x) => {
-            const v = f(arg(x))
+          return (env) => {
+            const v = f(arg(env))
             return Number.isFinite(v) ? v : Number.NaN
           }
         }
@@ -232,11 +244,17 @@ class AstParser {
           }
           this.consume()
           const f2 = BINARY_FUNCS[lower]
-          return (x) => f2(arg1(x), arg2(x))
+          return (env) => f2(arg1(env), arg2(env))
         }
         throw new Error(`Unsupported function '${tok.value}'.`)
       }
-      if (tok.value === 'x') return (x) => x
+      if (this.allowedVars.has(tok.value)) {
+        const varName = tok.value
+        return (env) => {
+          const v = env[varName]
+          return Number.isFinite(v) ? v : Number.NaN
+        }
+      }
       const lowerConst = tok.value.toLowerCase()
       if (lowerConst in CONSTANTS) {
         const c = CONSTANTS[lowerConst]
@@ -248,12 +266,28 @@ class AstParser {
   }
 }
 
+export function compileSafeParametricMathExpression(
+  expr: string,
+  allowedVars: Iterable<string> = ['x'],
+): { ok: true; fn: CompiledParametricMathFn } | { ok: false; error: string } {
+  try {
+    const tokens = tokenize(expr)
+    const fn = new AstParser(tokens, allowedVars).parseParametric()
+    return { ok: true, fn }
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Invalid mathematical expression.',
+    }
+  }
+}
+
 export function compileSafeMathExpression(
   expr: string,
 ): { ok: true; fn: CompiledMathFn } | { ok: false; error: string } {
   try {
     const tokens = tokenize(expr)
-    const fn = new AstParser(tokens).parse()
+    const fn = new AstParser(tokens, ['x']).parse()
     return { ok: true, fn }
   } catch (err) {
     return {
@@ -268,18 +302,14 @@ export interface SampledPoint {
   y: number
 }
 
-export function samplePlotExpression(
-  expr: string,
+function sampleCompiledFn(
+  evalAtX: (x: number) => number,
   xMin: number,
   xMax: number,
   yMin: number,
   yMax: number,
   steps = 140,
-): { segments: SampledPoint[][]; error: string | null } {
-  const compiled = compileSafeMathExpression(expr)
-  if (!compiled.ok) {
-    return { segments: [], error: compiled.error }
-  }
+): SampledPoint[][] {
   const safeSteps = Math.max(16, Math.min(240, steps))
   const spanY = Math.max(1e-6, yMax - yMin)
   const segments: SampledPoint[][] = []
@@ -288,7 +318,7 @@ export function samplePlotExpression(
 
   for (let i = 0; i <= safeSteps; i += 1) {
     const x = xMin + ((xMax - xMin) * i) / safeSteps
-    const y = compiled.fn(x)
+    const y = evalAtX(x)
     const outOfJumpBounds =
       !Number.isFinite(y) ||
       Math.abs(y) > 1e6 ||
@@ -310,5 +340,40 @@ export function samplePlotExpression(
   }
   if (current.length > 0) segments.push(current)
 
-  return { segments, error: null }
+  return segments
+}
+
+export function samplePlotExpression(
+  expr: string,
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+  steps = 140,
+): { segments: SampledPoint[][]; error: string | null } {
+  const compiled = compileSafeMathExpression(expr)
+  if (!compiled.ok) {
+    return { segments: [], error: compiled.error }
+  }
+  return { segments: sampleCompiledFn(compiled.fn, xMin, xMax, yMin, yMax, steps), error: null }
+}
+
+export function sampleParametricPlotExpression(
+  expr: string,
+  env: Record<string, number>,
+  xMin: number,
+  xMax: number,
+  yMin: number,
+  yMax: number,
+  steps = 140,
+): { segments: SampledPoint[][]; error: string | null } {
+  const allowedVars = [...Object.keys(env), 'x']
+  const compiled = compileSafeParametricMathExpression(expr, allowedVars)
+  if (!compiled.ok) {
+    return { segments: [], error: compiled.error }
+  }
+  return {
+    segments: sampleCompiledFn((x) => compiled.fn({ ...env, x }), xMin, xMax, yMin, yMax, steps),
+    error: null,
+  }
 }

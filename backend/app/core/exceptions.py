@@ -505,6 +505,51 @@ class RateLimitExceededError(AppError):
         )
 
 
+class ClassroomRunNotFoundError(AppError):
+    """Raised when a requested classroom generation run ID does not exist."""
+
+    def __init__(self, run_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="classroom_run_not_found",
+            detail=f"Classroom generation run '{run_id}' was not found.",
+        )
+
+
+class ClassroomDeckNotFoundError(AppError):
+    """Raised when a requested classroom deck ID does not exist."""
+
+    def __init__(self, deck_id: str) -> None:
+        super().__init__(
+            status_code=404,
+            code="classroom_deck_not_found",
+            detail=f"Classroom deck '{deck_id}' was not found.",
+        )
+
+
+class InvalidRunTransitionError(AppError):
+    """Raised when an operation attempts an illegal classroom run state transition."""
+
+    def __init__(self, current_status: str, target_status: str, detail: str = "") -> None:
+        msg = detail or f"Cannot transition classroom run from '{current_status}' to '{target_status}'."
+        super().__init__(
+            status_code=409,
+            code="invalid_run_transition",
+            detail=msg,
+        )
+
+
+class ClassroomOutlineNotReadyError(AppError):
+    """Raised when confirming or regenerating an outline that is empty or invalid."""
+
+    def __init__(self, detail: str = "Classroom teaching outline is not ready or contains no valid items.") -> None:
+        super().__init__(
+            status_code=422,
+            code="classroom_outline_invalid",
+            detail=detail,
+        )
+
+
 async def app_error_handler(_: Request, exc: AppError) -> JSONResponse:
     """Serialize domain errors cleanly while keeping standard `detail` compatibility."""
     headers = (

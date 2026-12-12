@@ -95,7 +95,7 @@ def _classify_api_error(exc: genai_errors.APIError, model: str) -> tuple[str, Ap
 
     if status_code == 404 or (
         status_code == 400
-        and any(tok in message for tok in ("model", "not found", "not supported", "thinking"))
+        and any(tok in message for tok in ("model", "not found", "not supported", "thinking", "too many states", "constraint"))
     ):
         return (
             "fallback",

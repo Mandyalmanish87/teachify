@@ -85,6 +85,9 @@ def _tokenize(expr: str) -> list[_Tok]:
     return tokens
 
 
+_RESERVED_MATH_SYMBOLS = frozenset(set(_UNARY_FUNCS) | set(_BINARY_FUNCS) | set(_CONSTANTS) | {"x"})
+
+
 class _Parser:
     def __init__(self, tokens: list[_Tok], allowed_vars: set[str]) -> None:
         self.tokens = tokens
@@ -99,7 +102,7 @@ class _Parser:
         self.pos += 1
         return tok
 
-    def parse(self) -> Callable[[float], float]:
+    def parse(self) -> Callable[[dict[str, float]], float]:
         fn = self._parse_add_sub(0)
         if self.pos < len(self.tokens):
             raise ValueError(f"Unexpected token '{self.tokens[self.pos].value}' in math expression.")
@@ -109,57 +112,65 @@ class _Parser:
         if depth > MAX_AST_DEPTH:
             raise ValueError(f"Expression exceeds maximum nesting depth ({MAX_AST_DEPTH}).")
 
-    def _parse_add_sub(self, depth: int) -> Callable[[float], float]:
+    def _parse_add_sub(self, depth: int) -> Callable[[dict[str, float]], float]:
         self._check_depth(depth)
-        left = self._parse_mul_div(depth + 1)
+        left = self._parse_mul_div(depth)
         while True:
             tok = self._peek()
             if tok and tok.kind == "op" and tok.value in {"+", "-"}:
                 self._consume()
-                right = self._parse_mul_div(depth + 1)
+                right = self._parse_mul_div(depth)
                 op = tok.value
                 prev = left
                 if op == "+":
-                    left = lambda x, a=prev, b=right: a(x) + b(x)
+                    left = lambda env, a=prev, b=right: a(env) + b(env)
                 else:
-                    left = lambda x, a=prev, b=right: a(x) - b(x)
+                    left = lambda env, a=prev, b=right: a(env) - b(env)
             else:
                 break
         return left
 
-    def _parse_mul_div(self, depth: int) -> Callable[[float], float]:
+    def _parse_mul_div(self, depth: int) -> Callable[[dict[str, float]], float]:
         self._check_depth(depth)
-        left = self._parse_pow(depth + 1)
+        left = self._parse_pow(depth)
         while True:
             tok = self._peek()
             if tok and tok.kind == "op" and tok.value in {"*", "/"}:
                 self._consume()
-                right = self._parse_pow(depth + 1)
+                right = self._parse_pow(depth)
                 op = tok.value
                 prev = left
                 if op == "*":
-                    left = lambda x, a=prev, b=right: a(x) * b(x)
+                    left = lambda env, a=prev, b=right: a(env) * b(env)
                 else:
-                    def _safe_div(x: float, a: Callable[[float], float] = prev, b: Callable[[float], float] = right) -> float:
-                        denom = b(x)
+                    def _safe_div(
+                        env: dict[str, float],
+                        a: Callable[[dict[str, float]], float] = prev,
+                        b: Callable[[dict[str, float]], float] = right,
+                    ) -> float:
+                        denom = b(env)
                         if abs(denom) < 1e-12:
                             raise ValueError("Division by zero.")
-                        return a(x) / denom
+                        return a(env) / denom
                     left = _safe_div
             else:
                 break
         return left
 
-    def _parse_pow(self, depth: int) -> Callable[[float], float]:
+    def _parse_pow(self, depth: int) -> Callable[[dict[str, float]], float]:
         self._check_depth(depth)
-        base = self._parse_unary(depth + 1)
+        base = self._parse_unary(depth)
         tok = self._peek()
         if tok and tok.kind == "op" and tok.value == "^":
             self._consume()
             exp = self._parse_pow(depth + 1)
-            def _safe_pow(x: float, a: Callable[[float], float] = base, b: Callable[[float], float] = exp) -> float:
-                av = a(x)
-                bv = b(x)
+            def _safe_pow(
+                env: dict[str, float],
+                a: Callable[[dict[str, float]], float] = base,
+                b: Callable[[dict[str, float]], float] = exp,
+            ) -> float:
+                av = a(env)
+                bv = b(env)
                 if abs(av) > 1e6 or abs(bv) > 20:
                     raise ValueError("Power magnitude out of safe bounds.")
                 res = av ** bv
@@ -169,18 +180,18 @@ class _Parser:
             return _safe_pow
         return base
 
-    def _parse_unary(self, depth: int) -> Callable[[float], float]:
+    def _parse_unary(self, depth: int) -> Callable[[dict[str, float]], float]:
         self._check_depth(depth)
         tok = self._peek()
         if tok and tok.kind == "op" and tok.value in {"+", "-"}:
             self._consume()
             inner = self._parse_unary(depth + 1)
             if tok.value == "-":
-                return lambda x, a=inner: -a(x)
+                return lambda env, a=inner: -a(env)
             return inner
-        return self._parse_primary(depth + 1)
+        return self._parse_primary(depth)
 
-    def _parse_primary(self, depth: int) -> Callable[[float], float]:
+    def _parse_primary(self, depth: int) -> Callable[[dict[str, float]], float]:
         self._check_depth(depth)
         tok = self._peek()
         if not tok:
@@ -188,7 +199,7 @@ class _Parser:
         if tok.kind == "num":
             self._consume()
             val = float(tok.value)
-            return lambda _x, v=val: v
+            return lambda _env, v=val: v
         if tok.kind == "lparen":
             self._consume()
             inner = self._parse_add_sub(depth + 1)
@@ -211,8 +222,12 @@ class _Parser:
                         raise ValueError(f"Expected ')' after '{name}(...)'.")
                     self._consume()
                     fn = _UNARY_FUNCS[lower]
-                    def _apply_unary(x: float, a: Callable[[float], float] = arg1, f: Callable[[float], float] = fn) -> float:
-                        val = f(a(x))
+                    def _apply_unary(
+                        env: dict[str, float],
+                        a: Callable[[dict[str, float]], float] = arg1,
+                        f: Callable[[float], float] = fn,
+                    ) -> float:
+                        val = f(a(env))
                         if not math.isfinite(val):
                             raise ValueError("Non-finite function result.")
                         return float(val)
@@ -229,22 +244,65 @@ class _Parser:
                         raise ValueError(f"Expected ')' after '{name}(a, b)'.")
                     self._consume()
                     fn2 = _BINARY_FUNCS[lower]
-                    return lambda x, a=arg1, b=arg2, f=fn2: float(f(a(x), b(x)))
+                    return lambda env, a=arg1, b=arg2, f=fn2: float(f(a(env), b(env)))
                 raise ValueError(f"Unsupported mathematical function '{name}'.")
 
             if name in self.allowed_vars:
-                return lambda x: x
+                def _lookup(env: dict[str, float], var_name: str = name) -> float:
+                    if var_name not in env:
+                        raise ValueError(f"Missing variable '{var_name}' in evaluation environment.")
+                    val = float(env[var_name])
+                    if not math.isfinite(val):
+                        raise ValueError(f"Non-finite value for variable '{var_name}'.")
+                    return val
+                return _lookup
             if name.lower() in _CONSTANTS:
                 cval = _CONSTANTS[name.lower()]
-                return lambda _x, v=cval: v
+                return lambda _env, v=cval: v
             raise ValueError(f"Unsupported variable or symbol '{name}' in math expression.")
         raise ValueError(f"Unexpected token '{tok.value}' in math expression.")
 
 
-def compile_safe_math_expression(expr: str, *, allowed_vars: tuple[str, ...] = ("x",)) -> Callable[[float], float]:
-    """Validate and compile a constrained mathematical expression over allowed variable names."""
+def compile_safe_parametric_expression(
+    expr: str, *, allowed_vars: tuple[str, ...]
+) -> Callable[[dict[str, float]], float]:
+    """Validate and compile a constrained mathematical expression over named variables."""
     tokens = _tokenize(expr)
     return _Parser(tokens, set(allowed_vars)).parse()
+
+
+def validate_safe_parametric_math_expression(
+    expr: str,
+    *,
+    probe_env: dict[str, float],
+    x_probes: tuple[float, ...] | None = (0.5, 1.0, 2.0, -0.5),
+) -> str:
+    """Validate expression grammar and evaluate safely over named parameters (and optional x)."""
+    allowed_keys = tuple(probe_env.keys()) + (("x",) if x_probes is not None and "x" not in probe_env else ())
+    fn = compile_safe_parametric_expression(expr, allowed_vars=allowed_keys)
+    ok = False
+    candidates = x_probes if x_probes is not None else (None,)
+    for x_val in candidates:
+        env = dict(probe_env)
+        if x_val is not None:
+            env["x"] = x_val
+        try:
+            v = fn(env)
+            if math.isfinite(v):
+                ok = True
+                break
+        except ValueError:
+            continue
+    if not ok:
+        raise ValueError(f"Expression '{expr}' produced no finite values across standard test inputs.")
+    return expr.strip()
+
+
+def compile_safe_math_expression(expr: str, *, allowed_vars: tuple[str, ...] = ("x",)) -> Callable[[float], float]:
+    """Validate and compile a constrained mathematical expression over allowed variable names."""
+    fn = compile_safe_parametric_expression(expr, allowed_vars=allowed_vars)
+    var_name = allowed_vars[0] if allowed_vars else "x"
+    return lambda x, _fn=fn, _k=var_name: _fn({_k: x})
 
 
 def validate_safe_math_expression(expr: str, *, allowed_vars: tuple[str, ...] = ("x",)) -> str:

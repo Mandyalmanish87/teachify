@@ -1,11 +1,37 @@
+# Dependencies & build artifacts
 node_modules/
 dist/
 *.tsbuildinfo
+.vite/
+coverage/
+
+# Python virtual environments & caches
 .venv/
+venv/
+env/
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment secrets (keep templates only)
 .env
+.env.*
+!.env.example
+!.env.*.example
+
+# Local SQLite databases, backups, uploaded PDFs & generated audio
 *.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+*.bak
 backend/storage/
+
+# Logs & OS clutter
+*.log
 .DS_Store
+Thumbs.db

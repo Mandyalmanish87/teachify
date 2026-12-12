@@ -7,6 +7,7 @@ from app.core.exceptions import AuthenticationRequiredError, RateLimitExceededEr
 from app.core.security import InMemoryRateLimiter
 from app.db.auth_repository import AuthRepository
 from app.db.audio_repository import AudioRepository
+from app.db.classroom_run_repository import ClassroomRunRepository
 from app.db.conversation_repository import ConversationRepository
 from app.db.timeline_repository import TimelineRepository
 from app.db.curriculum_repository import CurriculumRepository
@@ -21,6 +22,7 @@ from app.db.whiteboard_repository import WhiteboardRepository
 from app.services.access_service import AccessControlService, LOCAL_OWNER_ID
 from app.services.audio_service import AudioService
 from app.services.auth_service import AuthService
+from app.services.classroom_generation_service import ClassroomGenerationService
 from app.services.conversation_service import ConversationTutorService
 from app.services.sync_timeline_service import SyncTimelineService
 from app.services.curriculum_planner import CurriculumPlannerService
@@ -175,6 +177,16 @@ def get_auth_service(request: Request) -> AuthService:
     return request.app.state.auth_service
 
 
+def get_classroom_run_repository(request: Request) -> ClassroomRunRepository:
+    """Return the Day 2 classroom run SQLite repository."""
+    return request.app.state.classroom_run_repository
+
+
+def get_classroom_generation_service(request: Request) -> ClassroomGenerationService:
+    """Return the Day 2 classroom generation orchestration service."""
+    return request.app.state.classroom_generation_service
+
+
 def get_access_service(request: Request) -> AccessControlService:
     """Return the Day 19 centralized resource ownership enforcement service."""
     return request.app.state.access_control_service
@@ -309,5 +321,13 @@ def enforce_request_ownership(
     note_id = path_params.get("note_id")
     if isinstance(note_id, str) and note_id.strip():
         access.require_note_owner(note_id.strip(), owner_id)
+
+    run_id = path_params.get("run_id")
+    if isinstance(run_id, str) and run_id.strip():
+        access.require_classroom_run_owner(run_id.strip(), owner_id)
+
+    deck_id = path_params.get("deck_id")
+    if isinstance(deck_id, str) and deck_id.strip():
+        access.require_classroom_deck_owner(deck_id.strip(), owner_id)
 
     return owner_id

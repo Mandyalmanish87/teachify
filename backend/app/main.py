@@ -8,13 +8,14 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import ai, auth, audio, conversations, curricula, documents, health, knowledge, lectures, lessons, quizzes, study_records, timelines, whiteboard
+from app.api.routes import ai, auth, audio, classroom_runs, conversations, curricula, documents, health, knowledge, lectures, lessons, quizzes, study_records, timelines, whiteboard
 from app.core.config import Settings, get_settings
 from app.core.exceptions import AppError, app_error_handler, unhandled_exception_handler
 from app.core.logging import configure_logging
 from app.core.security import InMemoryRateLimiter
 from app.db.audio_repository import AudioRepository
 from app.db.auth_repository import AuthRepository
+from app.db.classroom_run_repository import ClassroomRunRepository
 from app.db.conversation_repository import ConversationRepository
 from app.db.timeline_repository import TimelineRepository
 from app.db.curriculum_repository import CurriculumRepository
@@ -34,6 +35,7 @@ from app.providers.tts_registry import create_fallback_tts_provider, create_tts_
 from app.services.access_service import AccessControlService
 from app.services.audio_service import AudioService
 from app.services.auth_service import AuthService
+from app.services.classroom_generation_service import ClassroomGenerationService
 from app.services.conversation_service import ConversationTutorService
 from app.services.sync_timeline_service import SyncTimelineService
 from app.services.curriculum_planner import CurriculumPlannerService
@@ -181,6 +183,22 @@ def create_app(
         study_records_service = StudyRecordsService(repository=study_records_repo)
         auth_repo = AuthRepository(db_path=db_path)
         auth_service = AuthService(settings=resolved_settings, repository=auth_repo)
+        classroom_run_repo = ClassroomRunRepository(db_path=db_path)
+        classroom_generation_service = ClassroomGenerationService(
+            ai_provider=resolved_provider,
+            context_builder=context_builder,
+            document_repository=doc_repository,
+            run_repository=classroom_run_repo,
+            knowledge_repository=knowledge_repo,
+            curriculum_repository=curriculum_repo,
+        )
+        recovered_runs = classroom_generation_service.recover_on_startup()
+        if recovered_runs:
+            app_logger.warning(
+                "Recovered %d interrupted classroom generation run(s) into paused checkpoint state.",
+                len(recovered_runs),
+                extra={"event": "classroom_run_recovery", "count": len(recovered_runs)},
+            )
         access_service = AccessControlService(db_path=db_path)
         rate_limiter = InMemoryRateLimiter(window_seconds=60)
 
@@ -211,11 +229,14 @@ def create_app(
         application.state.study_records_service = study_records_service
         application.state.auth_repository = auth_repo
         application.state.auth_service = auth_service
+        application.state.classroom_run_repository = classroom_run_repo
+        application.state.classroom_generation_service = classroom_generation_service
         application.state.access_control_service = access_service
         application.state.rate_limiter = rate_limiter
         try:
             yield
         finally:
+            await classroom_generation_service.shutdown()
             await audio_service.shutdown()
             app_logger.info("AI Learning Studio shutdown complete", extra={"event": "app_shutdown"})
 
@@ -311,6 +332,8 @@ def create_app(
     application.include_router(timelines.router, prefix="/api")
     application.include_router(quizzes.router, prefix="/api")
     application.include_router(study_records.router, prefix="/api")
+    application.include_router(classroom_runs.runs_router, prefix="/api")
+    application.include_router(classroom_runs.decks_router, prefix="/api")
     return application
 
 

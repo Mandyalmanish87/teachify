@@ -1,33 +1,94 @@
-# AI Learning Studio
+# Teachify
 
 > **Any PDF. Any subject. Your personal AI classroom.**
 
-AI Learning Studio transforms uploaded educational PDFs into interactive classroom experiences combining source-grounded whiteboards, KaTeX equations, diagrams and plots, narrated lectures with synchronized board cues, multi-turn AI tutoring, adaptive quizzes, personal notes, and persistent study history.
+**Teachify** (built on the AI Learning Studio foundation) transforms uploaded educational PDFs into interactive, source-grounded learning experiences featuring structured explanations, interactive whiteboards, KaTeX derivations, circuit and math diagrams, narrated lectures, grounded AI tutoring, and adaptive quizzes.
 
 ---
 
-## Key Features
+## Project Overview
 
-- **Secure PDF Ingestion & Extraction**: Streaming upload validation (extension, MIME, byte limits, `%PDF-` signature, PyMuPDF validation), page-indexed text preservation, and embedded TOC / typography heading extraction (`documents`, `document_pages`, `document_sections`, paragraph `evidence_units`).
-- **Document Knowledge Graph & Curriculum Planner**: Extracts chapters, topics, key concepts, variables, equations, and prerequisite DAG edges, organizing them into dependency-ordered lessons with pedagogical rationale.
-- **Interactive Teaching Whiteboard & Visual Engine**: Step-by-step validated SVG board scenes, KaTeX mathematical rendering (`trust: false`), interactive Cartesian function plots, circuit schematics, flowcharts, concept maps, comparison tables, and isolated student annotations.
-- **Narrated Lecture Studio & Sync Engine**: Structured multi-section lectures paired with math-safe spoken narration, neural speech synthesis (`edge-tts` primary, `windows_sapi` local fallback) with HTTP byte-range streaming (`206 Partial Content`), and audio-to-whiteboard `TeachingTimeline` synchronization.
-- **Persistent Multi-Turn Grounded Tutor**: Four teaching modes (`explain_simply`, `step_by_step`, `deep_dive`, `exam_prep`) grounded strictly in retrieved SQLite evidence passages with clickable PDF page citations.
-- **Complete Quiz & Timed Assessment Engine**: Nine question formats, Practice Mode with instant feedback, confidential server-timed Assessment Mode with auto-expiration, deterministic + numerical unit-aware grading, breakdown analytics, retry filters, and Tutor handoff.
-- **Saved Lessons, Notes & History**: Idempotent lesson bookmarking, autosaved personal lesson notes, search/sorting across notes and saved lessons, and deduplicated recent access history.
-- **Production Security & Operations**: Optional single-user local mode (`AUTH_REQUIRED=false`) vs. multi-user isolated accounts (`AUTH_REQUIRED=true`, salted `scrypt` passwords, `HttpOnly`/`SameSite=Lax` sessions), sliding-window rate limits, structured secret-redacting JSON logs, readiness telemetry (`/api/ready`), and hot online SQLite backup/restore tools.
+Teachify is designed as a focused AI classroom rather than a generic PDF wrapper or chat box:
+
+- **PDF as Source of Truth**: Uploaded documents are indexed page-by-page into SQLite with 1-based page numbers, section headings, and paragraph-level evidence units (`document_pages`, `document_sections`, `evidence_units`).
+- **Backend-Only AI Credentials**: Provider keys stay strictly in backend environment configuration behind a provider-independent `AIProvider` / `TTSProvider` abstraction.
+- **Validated Structured Outputs**: Lesson plans, knowledge graphs, whiteboard instructions, mathematical expressions, visual diagrams, and classroom scenes pass strict Pydantic schema and expression-safety checks before reaching the UI.
+
+---
+
+## Features Implemented
+
+### Core Foundation & Classroom Experience (Phases 1–2 & Classroom Architecture Foundation)
+
+- **Document Upload & Persistent Extraction**: Streaming PDF upload validation (extension, MIME type, byte size cap, `%PDF-` signature, PyMuPDF verification), full page-by-page extraction, metadata parsing, and embedded TOC / typography heading detection.
+- **Document Knowledge Graph & Curriculum Planner**: Analyzes document structure into chapters, topics, concepts, equations, variables, and prerequisite dependencies; generates dependency-ordered lesson curricula with learning objectives.
+- **Interactive Teaching Whiteboard & Visual Engine**: Stepwise validated SVG whiteboard scenes, KaTeX mathematical typesetting (`trust: false`), interactive Cartesian function plots, circuit schematics, flowcharts, concept maps, comparison diagrams, and student annotations.
+- **AI Lecture Studio & Audio Synchronization**: Structured multi-section lectures with math-safe spoken narration scripts, neural speech synthesis (`edge-tts` primary, `windows_sapi` fallback) streamed over HTTP byte ranges (`206 Partial Content`), and `TeachingTimeline` cue synchronization.
+- **Persistent Multi-Turn Grounded Tutor**: Four teaching modes (`explain_simply`, `step_by_step`, `deep_dive`, `exam_prep`) backed by retrieved SQLite evidence passages and clickable PDF page citations.
+- **Practice & Assessment Quiz Engine**: Nine question formats, instant feedback in Practice Mode, server-timed confidential Assessment Mode, unit-aware numerical grading, breakdown analytics, and Tutor handoff.
+- **Saved Lessons, Notes & History**: Idempotent lesson bookmarking, autosaved personal lesson notes, search/sorting across study records, and recent access history.
+- **Classroom Scene Engine (Architecture Days 1–3)**:
+  - Typed v1.0 `ClassroomScene` contract across nine pedagogical scene roles (`lecture_slide`, `whiteboard_explanation`, `derivation`, `diagram`, `interactive_simulation`, `worked_example`, `discussion`, `quiz`, `project_activity`).
+  - Persistent `classroom_decks`, `classroom_scenes`, `classroom_generation_runs`, and ordered `generation_run_events` with SSE streaming, outline confirmation/editing, pause/resume/cancel recovery, and `TeacherPreparationPlan` blueprints.
+  - Compact per-scene draft schemas, cross-scene concept continuity, epistemic claim tagging (`source_explicit`, `domain_background`, `illustrative_assumption`), and beyond-Pydantic scene quality validation.
+- **Production Operations & Security**: Optional local dev mode (`AUTH_REQUIRED=false`) vs. multi-user isolated mode (`AUTH_REQUIRED=true` with salted `scrypt` passwords and `HttpOnly`/`SameSite=Lax` sessions), sliding-window rate limits, structured secret-redacting JSON logs, `/api/ready` telemetry, and hot online SQLite backup/restore scripts.
+
+### Current Status & Upcoming Phases
+
+- **Implemented**: Core PDF/Knowledge/Curriculum/Whiteboard/Lecture/TTS/Tutor/Quiz/Study-Records/Auth workflows (Days 1–20 baseline) and Interactive Classroom Scene Schema + Resumable Outline/Run Engine + Pedagogical Scene Generation (Interactive Classroom Phase 1 Days 1–3).
+- **Upcoming**:
+  - Structural PDF table & cropped-figure asset extraction and OCR fallback enhancements.
+  - Synchronized classroom playback director across full scene decks (unified narration-led/self-paced beat controller, live spotlight/laser choreography, and contextual mid-lecture tutor interruption/resume).
+  - Project-based learning runtime, adaptive remediation loops, deck editing, and portable study packet exports.
 
 ---
 
 ## Technology Stack
 
 - **Frontend**: React 18, TypeScript, Vite, Tailwind CSS v4, KaTeX, Lucide React
-- **Backend**: Python 3.11, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, PyMuPDF, SQLite (WAL mode)
-- **AI & Voice**: Backend-only `AIProvider` (`google-genai` Gemini adapter with backoff/fallback/cooldowns) and `TTSProvider` (`edge-tts` + fallback)
+- **Backend**: Python 3.11, FastAPI, Uvicorn, Pydantic v2, pydantic-settings, PyMuPDF (`pymupdf`), SQLite (WAL mode)
+- **AI & Voice Providers**: Backend-only `AIProvider` (`google-genai` Gemini adapter with backoff, cooldowns, and fallback models) and `TTSProvider` (`edge-tts` + `windows_sapi` fallback)
 
 ---
 
-## Installation & Configuration
+## Architecture Overview
+
+```text
+teachify (ai-learning-studio)/
+├── backend/
+│   ├── app/
+│   │   ├── api/routes/      # FastAPI REST & SSE endpoints + OpenAPI docs
+│   │   ├── core/            # Settings (pydantic-settings), config, domain exceptions
+│   │   ├── db/              # SQLite WAL schema, migrations & repositories
+│   │   ├── models/          # Pydantic v2 schemas (documents, lessons, visuals, scenes, quizzes)
+│   │   ├── providers/       # Replaceable AIProvider & TTSProvider implementations
+│   │   └── services/        # PDF extraction, context builder, lesson/classroom/tutor/quiz services
+│   ├── scripts/             # Hot SQLite backup & verified restore utilities
+│   ├── tests/               # Pytest suite (mocked AI by default)
+│   └── .env.example         # Backend environment template
+├── frontend/
+│   ├── src/
+│   │   ├── api/             # Typed REST & SSE API clients
+│   │   ├── components/      # Classroom, Whiteboard, Visuals, Lecture, Quiz, Tutor, Scenes, Library UI
+│   │   ├── types/           # TypeScript contracts mirroring backend Pydantic schemas
+│   │   └── *.test.*         # Vitest + Testing Library suites
+│   └── .env.example         # Frontend optional origin template
+├── docs/
+│   ├── architecture.md      # Core architecture, schema & phased implementation plan
+│   ├── CLASSROOM_SCENE_SCHEMA.md
+│   └── 20_DAY_PRODUCT_ROADMAP.md
+├── DEPLOYMENT.md            # Nginx TLS, systemd, Docker & persistence guide
+└── SECURITY.md              # Auth, ownership isolation, upload & rate-limit security notes
+```
+
+---
+
+## Installation Instructions
+
+### Prerequisites
+
+- **Python** 3.11+
+- **Node.js** 18+ (with `npm`)
 
 ### 1. Backend Setup
 
@@ -36,20 +97,9 @@ cd backend
 python -m venv --system-site-packages .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-# Optional dev/test dependencies:
+# Optional development & test dependencies:
 pip install -r requirements-dev.txt
 ```
-
-Copy `backend/.env.example` to `backend/.env` and configure values (never commit `.env` or API keys):
-
-```ini
-ENVIRONMENT=development
-AUTH_REQUIRED=false
-GEMINI_API_KEY=your-gemini-api-key
-GEMINI_MODEL=gemini-3.7-flash
-```
-
-See [backend/.env.example](backend/.env.example) for all AI, TTS, upload, CORS, session, and rate-limit options.
 
 ### 2. Frontend Setup
 
@@ -58,31 +108,55 @@ cd frontend
 npm install
 ```
 
-Copy `frontend/.env.example` to `frontend/.env.local` **only** if serving the backend at a different origin than the frontend.
+---
+
+## Environment Variable Setup
+
+Never commit `.env`, `.env.local`, local SQLite `.db` files, or API keys.
+
+1. Copy `backend/.env.example` to `backend/.env`:
+
+   ```ini
+   ENVIRONMENT=development
+   AUTH_REQUIRED=false
+   GEMINI_API_KEY=your-gemini-api-key
+   GEMINI_MODEL=gemini-3.7-flash
+   ```
+
+   See [backend/.env.example](backend/.env.example) for storage paths, upload limits, CORS, session cookies, rate limits, fallback models, and TTS settings.
+
+2. *(Optional)* Copy `frontend/.env.example` to `frontend/.env.local` only if hosting the API on a different origin than Vite (`VITE_API_BASE_URL`). Leave unset during local Vite development so `/api/*` proxies cleanly to the backend.
 
 ---
 
-## Starting the Application (Development)
+## Startup Instructions
 
-### Start Backend (`127.0.0.1:8000`)
+### Start the Backend (`http://127.0.0.1:8000`)
 
 ```powershell
 cd backend
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-- Liveness check: `http://127.0.0.1:8000/api/health`
-- Deep readiness telemetry: `http://127.0.0.1:8000/api/ready`
-- Interactive OpenAPI docs: `http://127.0.0.1:8000/docs`
-
-### Start Frontend (`127.0.0.1:5173`)
+### Start the Frontend (`http://127.0.0.1:5173`)
 
 ```powershell
 cd frontend
 npm run dev
 ```
 
-Open `http://127.0.0.1:5173`. Vite proxies `/api/*` requests directly to `http://127.0.0.1:8000`.
+Open `http://127.0.0.1:5173` in your browser. Vite proxies `/api/*` requests to `http://127.0.0.1:8000`.
+
+---
+
+## API Documentation
+
+With the backend running:
+
+- **Swagger / Interactive OpenAPI Docs**: `http://127.0.0.1:8000/docs`
+- **ReDoc**: `http://127.0.0.1:8000/redoc`
+- **Health Check**: `http://127.0.0.1:8000/api/health`
+- **Readiness Telemetry**: `http://127.0.0.1:8000/api/ready`
 
 ---
 
@@ -95,7 +169,7 @@ cd backend
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-*(Mocked AI provider by default; live Gemini tests can be enabled explicitly with `RUN_LIVE_GEMINI_TESTS=1` and a valid `GEMINI_API_KEY`.)*
+*(Uses deterministic mocked AI providers by default; live Gemini integration checks require setting `RUN_LIVE_GEMINI_TESTS=1` and a valid `GEMINI_API_KEY`.)*
 
 ### Frontend Tests & Production Build
 
@@ -107,39 +181,8 @@ npm run build
 
 ---
 
-## Database Backup & Restore
+## Further Documentation
 
-AI Learning Studio uses SQLite WAL mode with online `sqlite3.Connection.backup()` snapshotting and `PRAGMA integrity_check` validation.
-
-### Create a Verified Hot Backup
-
-```powershell
-cd backend
-.\.venv\Scripts\python.exe scripts\backup_db.py --label manual
-```
-
-Snapshots write to `backend/storage/backups/` with SHA-256 verification and `integrity: ok`. Pair database backups with regular copies of `backend/storage/uploads/`.
-
-### Restore Safely (Test on a Temporary Path First)
-
-```powershell
-cd backend
-.\.venv\Scripts\python.exe scripts\restore_db.py --backup storage\backups\<backup-file>.db --target C:\temp\restore_verify.db
-```
-
-To replace an offline live database cleanly (automatically saves a `.pre_restore_<timestamp>.bak` snapshot first):
-
-```powershell
-# Stop FastAPI/Uvicorn before overwriting the live DB:
-.\.venv\Scripts\python.exe scripts\restore_db.py --backup storage\backups\<backup-file>.db --force
-```
-
----
-
-## Production Deployment
-
-Production requires explicit origin allowlists (`CORS_ORIGINS`), TLS termination, `ENVIRONMENT=production`, `AUTH_REQUIRED=true`, and single-worker Uvicorn execution (`--workers 1`) paired with persistent disk storage.
-
-- [DEPLOYMENT.md](DEPLOYMENT.md) — systemd, Nginx TLS reverse proxy templates, Dockerfiles, SQLite persistence constraints, and manual launch checklist
-- [SECURITY.md](SECURITY.md) — Password hashing, session management, resource ownership isolation, upload hardening, rate limiting, and dependency audit notes
-- [docs/architecture.md](docs/architecture.md) — System architecture and module layout
+- [docs/architecture.md](docs/architecture.md) — System architecture & module structure
+- [DEPLOYMENT.md](DEPLOYMENT.md) — Production single-worker Uvicorn, TLS Nginx & SQLite persistence checklist
+- [SECURITY.md](SECURITY.md) — Authentication, owner isolation & input validation details

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { fetchAuthStatusSafe, logoutAccount } from './api/auth'
 import { ApiError } from './api/client'
 import { fetchWorkspaceSnapshot } from './api/dashboard'
@@ -37,12 +37,28 @@ import {
   getLessonGenerationStatus,
   listDocumentLessons,
 } from './api/lessons'
-import { AuthPanel } from './components/Auth/AuthPanel'
-import { ClassroomView, type ClassroomSubTab } from './components/Classroom/ClassroomView'
+import type { ClassroomSubTab } from './components/Classroom/ClassroomView'
 import { curriculumLessonToClassroomPlan } from './components/Curriculum/curriculumToClassroom'
+
+const AuthPanel = lazy(() =>
+  import('./components/Auth/AuthPanel').then((m) => ({ default: m.AuthPanel })),
+)
+const ClassroomView = lazy(() =>
+  import('./components/Classroom/ClassroomView').then((m) => ({ default: m.ClassroomView })),
+)
+const LibraryView = lazy(() =>
+  import('./components/Library/LibraryView').then((m) => ({ default: m.LibraryView })),
+)
+
+function ViewSuspenseFallback() {
+  return (
+    <div className="rounded-2xl border border-[#e3ddd0] bg-[#fcfbf7] p-6 text-sm text-[#5c6155]">
+      Loading learning studio workspace…
+    </div>
+  )
+}
 import { HomeView } from './components/Home/HomeView'
 import { ClassroomNav } from './components/Layout/ClassroomNav'
-import { LibraryView } from './components/Library/LibraryView'
 import type { AuthStatusResponse } from './types/auth'
 import type {
   AppView,
@@ -962,10 +978,12 @@ export default function App() {
 
       <main className="mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 sm:px-6 lg:px-10">
         {authGateActive ? (
-          <AuthPanel
-            mode="gate"
-            onAuthenticated={(session) => void handleAuthenticated(session)}
-          />
+          <Suspense fallback={<ViewSuspenseFallback />}>
+            <AuthPanel
+              mode="gate"
+              onAuthenticated={(session) => void handleAuthenticated(session)}
+            />
+          </Suspense>
         ) : (
           <>
         {activeView === 'explore' && (
@@ -1007,8 +1025,10 @@ export default function App() {
         )}
 
         {activeView === 'classroom' && (
+          <Suspense fallback={<ViewSuspenseFallback />}>
           <ClassroomView
             document={activeDocument}
+            documents={workspaceDocuments}
             loadingDetail={loadingDetail}
             lessons={lessons}
             activeLesson={activeLesson}
@@ -1070,9 +1090,11 @@ export default function App() {
               setCitationTarget(null)
             }}
           />
+          </Suspense>
         )}
 
         {activeView === 'library' && (
+          <Suspense fallback={<ViewSuspenseFallback />}>
           <LibraryView
             documents={workspaceDocuments}
             savedLessons={savedLessons}
@@ -1126,17 +1148,20 @@ export default function App() {
             }}
             onDeleteDocument={(docId) => void handleDeleteDocument(docId)}
           />
+          </Suspense>
         )}
           </>
         )}
       </main>
 
       {authModalOpen && (
-        <AuthPanel
-          mode="modal"
-          onAuthenticated={(session) => void handleAuthenticated(session)}
-          onClose={() => setAuthModalOpen(false)}
-        />
+        <Suspense fallback={<ViewSuspenseFallback />}>
+          <AuthPanel
+            mode="modal"
+            onAuthenticated={(session) => void handleAuthenticated(session)}
+            onClose={() => setAuthModalOpen(false)}
+          />
+        </Suspense>
       )}
 
       <footer className="border-t border-[#e5dfd2] px-4 py-5 font-mono text-[10px] tracking-[0.1em] text-[#7a7e72] sm:px-6 lg:px-10">

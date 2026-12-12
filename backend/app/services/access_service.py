@@ -195,3 +195,19 @@ class AccessControlService:
                 (note_id,),
             ).fetchone()
         self._assert_row_owner(row, owner_id)
+
+    def require_classroom_run_owner(self, run_id: str, owner_id: str) -> None:
+        with get_connection(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT owner_id FROM classroom_generation_runs WHERE id = ?",
+                (run_id,),
+            ).fetchone()
+        self._assert_row_owner(row, owner_id)
+
+    def require_classroom_deck_owner(self, deck_id: str, owner_id: str) -> None:
+        with get_connection(self.db_path) as conn:
+            row = conn.execute(
+                "SELECT owner_id FROM classroom_decks WHERE id = ?",
+                (deck_id,),
+            ).fetchone()
+        self._assert_row_owner(row, owner_id)
