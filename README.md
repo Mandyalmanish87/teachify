@@ -131,7 +131,25 @@ Never commit `.env`, `.env.local`, local SQLite `.db` files, or API keys.
 
 ## Startup Instructions
 
-### Start the Backend (`http://127.0.0.1:8000`)
+### Quick Start (Recommended — One Command)
+
+From the project root (`ai-learning-studio/`), run:
+
+**Start both servers:**
+```powershell
+.\start-dev.ps1
+```
+
+**Stop both servers:**
+```powershell
+.\stop-dev.ps1
+```
+
+Running `.\start-dev.ps1` validates prerequisites and opens **two separate PowerShell terminal windows**—one for the FastAPI backend (`http://127.0.0.1:8000/`) and one for the React/Vite frontend (`http://localhost:5173/`)—so server logs and errors remain clearly visible. Run `.\stop-dev.ps1` from the project root to safely shut down only the processes started by the launcher without affecting unrelated Python or Node.js processes.
+
+### Manual Startup
+
+#### Start the Backend (`http://127.0.0.1:8000`)
 
 ```powershell
 cd backend

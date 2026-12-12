@@ -31,7 +31,8 @@ __pycache__/
 *.bak
 backend/storage/
 
-# Logs & OS clutter
+# Logs, local launcher state & OS clutter
+.dev-state/
 *.log
 .DS_Store
 Thumbs.db
