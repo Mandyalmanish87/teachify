@@ -6,6 +6,7 @@ import {
   FileUp,
   MessageSquareText,
   NotebookPen,
+  Pencil,
   Sigma,
   Sparkles,
 } from 'lucide-react'
@@ -74,6 +75,7 @@ export function QuestionComposer({
 }: QuestionComposerProps) {
   const [question, setQuestion] = useState('')
   const [mode, setMode] = useState<ComposerMode>('topic')
+  const [studyIntent, setStudyIntent] = useState<'explain' | 'exam' | 'homework'>('explain')
   const [showUploadTray, setShowUploadTray] = useState(false)
 
   const selectedDoc =
@@ -134,6 +136,7 @@ export function QuestionComposer({
     }
     if (!selectedDoc) {
       setShowUploadTray(true)
+      return
     }
     onStartLearning({
       question: question.trim(),
@@ -148,7 +151,23 @@ export function QuestionComposer({
         onSubmit={handleSubmit}
         className="als-composer rounded-2xl border border-[#ded8ca] bg-[#fcfbf7] p-4 shadow-[0_22px_54px_rgba(45,42,33,0.08)] sm:p-5"
       >
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="als-study-modes" role="group" aria-label="Choose a learning mode">
+          {([
+            ['explain', 'Explain & Learn', 'Let’s make this idea click.'],
+            ['exam', 'Exam Prep', 'Build a focused revision path.'],
+            ['homework', 'Homework Help', 'Untangle this one step at a time.'],
+          ] as const).map(([intent, label, prompt]) => (
+            <button key={intent} type="button" aria-pressed={studyIntent === intent} className={studyIntent === intent ? 'is-selected' : ''} onClick={() => {
+              setStudyIntent(intent)
+              setQuestion((current) => current || (intent === 'exam' ? 'Help me prepare for my next exam with the key ideas, a worked example, and practice questions.' : intent === 'homework' ? 'Help me understand how to approach this homework problem, step by step.' : 'Explain this idea with a clear picture and a worked example.'))
+              setMode(intent === 'exam' && selectedDoc ? 'document' : 'topic')
+            }}>
+              <span>{intent === 'explain' ? <BookOpen size={18}/> : intent === 'exam' ? <NotebookPen size={18}/> : <Pencil size={18}/>}</span>
+              <strong>{label}</strong><small>{prompt}</small>
+            </button>
+          ))}
+        </div>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 als-composer-source-mode">
           <div
             role="group"
             aria-label="Learning focus mode"

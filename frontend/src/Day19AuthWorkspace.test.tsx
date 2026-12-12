@@ -98,7 +98,7 @@ describe('Day 19 Authentication, Private Workspace Gate & Session Flow', () => {
 
     // Workspace loads Alice's account badge and fetches documents
     await waitFor(() => {
-      expect(screen.getByText(/Turn any PDF or question/i)).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: /Stuck on a concept/i })).toBeInTheDocument()
       expect(screen.getByText('Alice')).toBeInTheDocument()
     })
   })

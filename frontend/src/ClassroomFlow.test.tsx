@@ -306,14 +306,14 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('AI Learning Studio Ahaboard-Inspired Redesign', () => {
+describe('AI Learning Studio notebook-inspired redesign', () => {
   it('renders question-first Explore landing with subject shortcuts, saved classrooms, and recent PDFs', async () => {
     const user = userEvent.setup()
     mockWorkspaceApi()
     render(<App />)
 
     expect(
-      await screen.findByRole('heading', { name: /Turn any PDF or question/i }),
+      await screen.findByRole('heading', { name: /Stuck on a concept/i }),
     ).toBeInTheDocument()
 
     const questionInput = screen.getByPlaceholderText(

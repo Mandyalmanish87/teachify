@@ -961,7 +961,7 @@ export default function App() {
   const authGateActive = Boolean(authStatus?.auth_required && !authStatus.authenticated)
 
   return (
-    <div className="als-app-shell paper-grid-bg flex min-h-screen flex-col text-[#1f241d]">
+    <div className={`als-app-shell paper-grid-bg flex min-h-screen flex-col text-[#1f241d]${activeView === 'explore' ? ' is-explore' : ''}`}>
       <ClassroomNav
         activeView={activeView}
         activeClassroomTab={classroomTab}

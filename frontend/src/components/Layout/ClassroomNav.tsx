@@ -146,6 +146,7 @@ export function ClassroomNav({
               </button>
             )
           })}
+          {activeView === 'explore' && <div className="als-landing-links"><a href="#features">How it works</a><a href="#subjects">Subjects</a><a href="#faq">FAQ</a></div>}
           <div className="als-more-wrap">
             <button
               type="button"
@@ -175,7 +176,7 @@ export function ClassroomNav({
             </div>
           ) : (
             onOpenAuth && !authRequired && (
-              <button type="button" className="als-sign-in" onClick={onOpenAuth}><LogIn size={15} /><span>Sign in</span></button>
+              <button type="button" className="als-sign-in" onClick={onOpenAuth}><LogIn size={15} /><span>{activeView === 'explore' ? 'Get Started Free' : 'Sign in'}</span></button>
             )
           )}
           <div className="als-health-chip" title={healthError || 'Connected to FastAPI and SQLite backend'}>
