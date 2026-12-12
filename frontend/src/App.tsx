@@ -961,9 +961,11 @@ export default function App() {
   const authGateActive = Boolean(authStatus?.auth_required && !authStatus.authenticated)
 
   return (
-    <div className="paper-grid-bg flex min-h-screen flex-col text-[#1f241d]">
+    <div className="als-app-shell paper-grid-bg flex min-h-screen flex-col text-[#1f241d]">
       <ClassroomNav
         activeView={activeView}
+        activeClassroomTab={classroomTab}
+        activeLibraryTab={libraryTab}
         hasActiveClassroom={Boolean(activeLesson || activeDocument)}
         activeDocumentTitle={activeDocumentTitle}
         documentCount={workspaceDocuments.length}
@@ -974,8 +976,11 @@ export default function App() {
         onOpenAuth={() => setAuthModalOpen(true)}
         onSignOut={() => void handleSignOut()}
         onSelectView={setActiveView}
+        onSelectClassroomTab={setClassroomTab}
+        onSelectLibraryTab={setLibraryTab}
       />
 
+      <div className="als-app-content">
       <main className="mx-auto w-full max-w-[1380px] flex-1 px-4 py-6 sm:px-6 lg:px-10">
         {authGateActive ? (
           <Suspense fallback={<ViewSuspenseFallback />}>
@@ -1170,6 +1175,7 @@ export default function App() {
           <span>FASTAPI + SQLITE + PYMUPDF + GROUNDED CITATIONS</span>
         </div>
       </footer>
+      </div>
     </div>
   )
 }

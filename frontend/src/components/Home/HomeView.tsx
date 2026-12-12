@@ -1,13 +1,17 @@
 import {
+  Activity,
   AlertCircle,
   ArrowRight,
   Bookmark,
   BookOpen,
+  BookOpenCheck,
   Clock,
   FileText,
   History,
   Presentation,
   RefreshCw,
+  Sigma,
+  Sparkles,
 } from 'lucide-react'
 import type { ComposerMode, DocumentWithLessonCount } from '../../types/dashboard'
 import type { DocumentDetail } from '../../types/document'
@@ -65,41 +69,98 @@ export function HomeView({
   onOpenDocumentInClassroom,
   onOpenLibrary,
 }: HomeViewProps) {
+  const topicCount = allLessons.reduce((count, lesson) => count + lesson.topic_count, 0)
+  const studyVisits = lessonHistory.reduce((count, item) => count + item.open_count, 0)
+  const resumeRecord = lessonHistory[0]
+  const resumeLesson = resumeRecord
+    ? {
+        title: resumeRecord.lesson_title,
+        onResume: () =>
+          onOpenLessonInClassroom(
+            resumeRecord.document_id,
+            resumeRecord.lesson_id,
+            resumeRecord.sub_tab,
+          ),
+      }
+    : allLessons[0]
+      ? {
+          title: allLessons[0].subject,
+          onResume: () =>
+            onOpenLessonInClassroom(allLessons[0].document_id, allLessons[0].lesson_id),
+        }
+      : null
+
   return (
-    <div className="space-y-14 pb-8">
-      <section className="pt-8 text-center sm:pt-12">
-        <p className="m-0 font-mono text-[11px] tracking-[0.16em] text-[#b85d38] uppercase">
-          Any PDF · Any subject · Your personal AI classroom
-        </p>
-
-        <h1 className="mx-auto mt-3.5 mb-4 max-w-3xl font-serif text-4xl leading-[1.08] font-medium tracking-[-0.03em] text-[#1f241d] sm:text-5xl md:text-[54px]">
-          Turn any PDF or question{' '}
-          <em className="font-serif font-medium text-[#b85d38]">
-            into an interactive lesson.
-          </em>
-        </h1>
-
-        <p className="mx-auto mt-0 mb-8 max-w-2xl text-sm leading-relaxed text-[#5c6155] sm:text-base">
-          Ask what you want to grasp or bring your textbook, lecture slides, or notes. Your
-          AI teacher breaks down concepts step by step on a structured whiteboard grounded in
-          source page references.
-        </p>
-
-        <QuestionComposer
-          documents={documents}
-          selectedDocId={selectedDocId}
-          uploading={uploading}
-          uploadProgress={uploadProgress}
-          maxUploadMb={maxUploadMb}
-          uploadError={uploadError}
-          lastUploaded={lastUploaded}
-          onSelectDocId={onSelectDocId}
-          onStartLearning={onStartLearning}
-          onUploadPdf={onUploadPdf}
-          onOpenUploadedDocument={onOpenDocumentInClassroom}
-          onDismissUploadSuccess={onDismissUploadSuccess}
-        />
+    <div className="als-home space-y-14 pb-8">
+      <section className="als-hero">
+        <div className="als-hero-copy">
+          <p className="als-eyebrow m-0 font-mono text-[11px] tracking-[0.16em] uppercase">
+            Any PDF <span>·</span> Any subject <span>·</span> Your personal AI classroom
+          </p>
+          <h1 className="als-hero-title">
+            Turn any PDF or question into an <em>interactive lesson.</em>
+          </h1>
+          <p className="als-hero-description">
+            Ask what you want to grasp or bring your textbook, lecture slides, or notes. Your
+            AI teacher breaks down concepts step by step on a structured whiteboard grounded in
+            source page references.
+          </p>
+        </div>
+        <div className="als-hero-art" aria-hidden="true">
+          <div className="als-art-plant"><i /><i /><i /><i /><i /></div>
+          <div className="als-art-window"><span className="als-art-moon" /><span className="als-art-mountain one" /><span className="als-art-mountain two" /><span className="als-art-window-glow" /></div>
+          <div className="als-art-shelf"><i /><i /><i /><i /><i /></div>
+          <div className="als-art-desk"><span className="als-art-book b1" /><span className="als-art-book b2" /><span className="als-art-laptop"><Sparkles size={30} /></span><span className="als-art-cup" /></div>
+          <span className="als-art-lamp" />
+        </div>
       </section>
+
+      <div className="als-dashboard-grid">
+        <div className="als-dashboard-main">
+          <QuestionComposer
+            documents={documents}
+            selectedDocId={selectedDocId}
+            uploading={uploading}
+            uploadProgress={uploadProgress}
+            maxUploadMb={maxUploadMb}
+            uploadError={uploadError}
+            lastUploaded={lastUploaded}
+            onSelectDocId={onSelectDocId}
+            onStartLearning={onStartLearning}
+            onUploadPdf={onUploadPdf}
+            onOpenUploadedDocument={onOpenDocumentInClassroom}
+            onDismissUploadSuccess={onDismissUploadSuccess}
+          />
+        </div>
+
+        <aside className="als-dashboard-rail" aria-label="Learning overview">
+          <section className="als-journey-card">
+            <div className="als-rail-title"><span className="als-rail-icon"><Activity size={17} /></span><h2>Your Learning Journey</h2></div>
+            <div className="als-stat-row"><span><FileText size={15} /> PDFs analyzed</span><strong>{documents.length}</strong></div>
+            <div className="als-stat-row"><span><BookOpenCheck size={15} /> Lessons created</span><strong>{allLessons.length}</strong></div>
+            <div className="als-stat-row"><span><Sigma size={15} /> Concepts covered</span><strong>{topicCount}</strong></div>
+            <div className="als-stat-row"><span><History size={15} /> Study visits</span><strong>{studyVisits}</strong></div>
+          </section>
+
+          <section className="als-continue-card">
+            <div className="als-rail-title"><span className="als-continue-play"><ArrowRight size={16} /></span><h2>Continue Learning</h2></div>
+            {resumeLesson ? (
+              <div className="als-resume-content">
+                <span className="als-resume-file"><FileText size={23} /></span>
+                <div className="als-resume-copy"><strong>{resumeLesson.title}</strong><span>Saved lesson</span></div>
+                <button type="button" aria-label={`Resume ${resumeLesson.title}`} onClick={resumeLesson.onResume}><ArrowRight size={17} /></button>
+              </div>
+            ) : documents[0] ? (
+              <div className="als-resume-empty">
+                <span>Start a lesson from your uploaded PDFs.</span>
+                <button type="button" onClick={() => onOpenDocumentInClassroom(documents[0].document_id)}>Prepare a lesson <ArrowRight size={15} /></button>
+              </div>
+            ) : (
+              <div className="als-resume-empty"><span>Your next lesson starts with a question or PDF.</span><span className="als-empty-hint">Add a document or ask for an explanation above.</span></div>
+            )}
+          </section>
+        </aside>
+      </div>
 
       {error && (
         <div
@@ -121,7 +182,7 @@ export function HomeView({
         </div>
       )}
 
-      <section className="mx-auto max-w-[1120px] space-y-10 border-t border-[#e5dfd2] pt-10">
+      <section className="als-home-library mx-auto max-w-[1120px] space-y-10 border-t border-[#e5dfd2] pt-10">
         {(lessonHistory.length > 0 || savedLessons.length > 0) && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-end justify-between gap-2">

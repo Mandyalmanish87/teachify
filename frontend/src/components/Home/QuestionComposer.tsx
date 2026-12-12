@@ -1,5 +1,14 @@
 import { useState, type FormEvent } from 'react'
-import { ArrowRight, BookOpen, FileUp, Sparkles } from 'lucide-react'
+import {
+  ArrowRight,
+  BookOpen,
+  FileText,
+  FileUp,
+  MessageSquareText,
+  NotebookPen,
+  Sigma,
+  Sparkles,
+} from 'lucide-react'
 import type { ComposerMode, DocumentWithLessonCount, SubjectShortcut } from '../../types/dashboard'
 import type { DocumentDetail } from '../../types/document'
 import { UploadPanel } from '../UploadPanel'
@@ -82,6 +91,41 @@ export function QuestionComposer({
         'Prepare an exam revision path from my uploaded lecture notes',
       ]
 
+  const useCases = [
+    {
+      title: 'Explain a Concept',
+      description: 'Step by step, with a visual whiteboard',
+      icon: MessageSquareText,
+      prompt: suggestedPrompts[0],
+      mode: 'topic' as const,
+    },
+    {
+      title: 'Understand a PDF',
+      description: 'Turn your notes into clear lessons',
+      icon: FileText,
+      prompt: selectedDoc
+        ? suggestedPrompts[1]
+        : 'Explain the main ideas in my PDF and cite the source pages.',
+      mode: 'document' as const,
+    },
+    {
+      title: 'Solve & Learn',
+      description: 'Work through a problem with explanations',
+      icon: Sigma,
+      prompt: 'Walk me through a representative problem step by step, explain each choice, and check the final answer.',
+      mode: 'topic' as const,
+    },
+    {
+      title: 'Make Revision Notes',
+      description: 'Create a concise exam revision path',
+      icon: NotebookPen,
+      prompt: selectedDoc
+        ? 'Prepare an exam revision path from my uploaded notes with key ideas and page references.'
+        : suggestedPrompts[2],
+      mode: selectedDoc ? 'document' as const : 'topic' as const,
+    },
+  ]
+
   function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (!selectedDoc && !question.trim()) {
@@ -99,10 +143,10 @@ export function QuestionComposer({
   }
 
   return (
-    <div className="mx-auto w-full max-w-[780px]">
+    <div className="als-composer-wrap mx-auto w-full max-w-[780px]">
       <form
         onSubmit={handleSubmit}
-        className="rounded-2xl border border-[#ded8ca] bg-[#fcfbf7] p-4 shadow-[0_22px_54px_rgba(45,42,33,0.08)] sm:p-5"
+        className="als-composer rounded-2xl border border-[#ded8ca] bg-[#fcfbf7] p-4 shadow-[0_22px_54px_rgba(45,42,33,0.08)] sm:p-5"
       >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div
@@ -219,7 +263,32 @@ export function QuestionComposer({
         </div>
       )}
 
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+      <section className="als-use-cases" aria-label="Popular use cases">
+        <div className="als-use-cases-heading"><h2>Popular Use Cases</h2><span>Start with an idea</span></div>
+        <div className="als-use-case-grid">
+          {useCases.map((item, index) => {
+            const Icon = item.icon
+            return (
+              <button
+                key={item.title}
+                type="button"
+                className={`als-use-case als-use-case-${index + 1}`}
+                onClick={() => {
+                  setMode(item.mode)
+                  setQuestion(item.prompt)
+                  if (item.mode === 'document' && !selectedDoc) setShowUploadTray(true)
+                }}
+              >
+                <span className="als-use-case-icon"><Icon size={19} /></span>
+                <strong>{item.title}</strong>
+                <span>{item.description}</span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      <div className="als-suggested-prompts mt-4 flex flex-wrap items-center justify-center gap-2">
         {suggestedPrompts.map((prompt) => (
           <button
             key={prompt}
@@ -232,7 +301,7 @@ export function QuestionComposer({
         ))}
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+      <div className="als-subject-shortcuts mt-5 flex flex-wrap items-center justify-center gap-2">
         <span className="mr-1 font-mono text-[10px] tracking-[0.1em] text-[#7a7e72] uppercase">
           Subjects
         </span>
